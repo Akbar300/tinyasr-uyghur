@@ -1,0 +1,47 @@
+tinyasr-uyghur
+Copyright 2026 tinyasr-uyghur contributors
+
+This project builds upon and distributes workflows, configurations, and model
+training recipes derived from the following open-source projects and datasets:
+
+1. TelegramMessenger/TinyASR
+   https://huggingface.co/TelegramMessenger/TinyASR
+   License: Apache License 2.0
+   Used for: Zapformer v10 architecture, training recipes, tokenizer layout
+   (v5tok), TZF7 exporter, and kk-ky float32 warm-start donor checkpoint.
+
+2. dkaraush/tinyasr
+   https://github.com/dkaraush/tinyasr
+   License: Apache License 2.0
+   Used for: Native Rust/C/WASM streaming & full-context inference runtime
+   (include/tinyasr.h, libtinyasr).
+
+3. ESPnet YODAS v3
+   https://huggingface.co/datasets/espnet/yodas
+   License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+   Attribution: Upstream TelegramMessenger/TinyASR donor checkpoints (including
+   kk-ky) incorporate YODAS v3 speech corpora during pretraining.
+
+4. Silero VAD
+   https://github.com/snakers4/silero-vad
+   License: MIT License
+   Used for: Voice Activity Detection (silero_vad.onnx) during streaming and
+   full-context decoding in dkaraush/tinyasr.
+
+5. OpenSLR SLR22 — THUYG-20 (Tsinghua Uyghur Speech Database)
+   https://www.openslr.org/22/
+   License: Apache License 2.0
+   Used for: Clean (~20h) and 0 dB noise Uyghur benchmarks and ambient noise
+   WAVs (resource.tar.gz) for end-of-utterance padding augmentation.
+
+6. Mozilla Common Voice 28.0 (Uyghur, ug)
+   https://commonvoice.mozilla.org/
+   License: Creative Commons Zero v1.0 Universal (CC0-1.0)
+   Used for: Primary speaker-disjoint Uyghur training, dev, and test speech
+   manifests (468.55h total).
+
+7. kotib.ai
+   https://kotib.ai/
+   Attribution: Upstream TelegramMessenger/TinyASR Turkic checkpoints (including
+   uz baseline reference audited in docs/uz_baseline_audit.md) credit kotib.ai
+   for Uzbek speech data contributions.

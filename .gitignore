@@ -30,6 +30,7 @@ exp/
 raw/
 export/
 checkpoints/
+upstream/
 
 # Secrets & local env
 .env
