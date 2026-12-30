@@ -1,0 +1,40 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Large model weights, archives, and audio data (never commit)
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.tzf
+*.tzf.gz
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.wav
+*.mp3
+*.flac
+*.ogg
+
+# Training & dataset artifacts
+data/
+exp/
+raw/
+export/
+checkpoints/
+
+# Secrets & local env
+.env
+.env.*
+*.key
+
+# macOS
+.DS_Store
