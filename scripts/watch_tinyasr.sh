@@ -17,6 +17,7 @@ CONFIRM_WAIT_SEC="${CONFIRM_WAIT_SEC:-90}"     # Re-check before stopping (prote
 REMOTE_LOG="${REMOTE_LOG:-/content/v2_1_pipeline.log}"
 LOCAL_LOG="${LOCAL_LOG:-./tinyasr_watch.log}"
 DONE_FILE="${DONE_FILE:-export/ALL_DONE_V2_1.ok}"
+AUTO_STOP="${AUTO_STOP:-1}"                    # Set AUTO_STOP=0 to keep warm L4 alive after finish
 PROC_PATTERN="${PROC_PATTERN:-v2_1_pipeline_bg\.py|build_v2_1_data\.py|launch_v2_1\.py|v2_0_pipeline_bg\.py|build_v2_data\.py|zapformer_v10/train\.py|colab_train_runner|checkpoint\.py|export_ug_tzf|eval_asr}"
 
 log() {
@@ -187,9 +188,10 @@ PY
 
 trap 'log "Watchdog exited locally (remote VM left untouched)."; exit 0' INT TERM
 
-log "Started TinyASR watchdog | session=$SESSION | interval=${INTERVAL_SEC}s | local_timeout=${LOCAL_TIMEOUT_SEC}s | remote_log=$REMOTE_LOG | done_file=$DONE_FILE"
+log "Started TinyASR watchdog | session=$SESSION | interval=${INTERVAL_SEC}s | local_timeout=${LOCAL_TIMEOUT_SEC}s | auto_stop=$AUTO_STOP | remote_log=$REMOTE_LOG | done_file=$DONE_FILE"
 
 stopped_checks=0
+notified_idle=0
 
 while true; do
   output="$(run_colab_probe 2>&1)"
@@ -213,6 +215,15 @@ while true; do
   progress="$(printf '%s\n' "$output" | sed -n 's/^WATCH_PROGRESS=//p' | tail -n 1)"
 
   if [ "$done_flag" = "TRUE" ] && [ "$state" = "STOPPED" ]; then
+    if [ "$AUTO_STOP" = "0" ]; then
+      if [ "$notified_idle" -eq 0 ]; then
+        notified_idle=1
+        notify_mac "TinyASR pipeline finished! L4 kept alive (AUTO_STOP=0) for next stage."
+      fi
+      log "ALL_DONE=TRUE & IDLE (AUTO_STOP=0, keeping VM warm) | GPU=$gpu | $progress"
+      sleep "$INTERVAL_SEC"
+      continue
+    fi
     log "ALL_DONE=TRUE & STOPPED | $progress | Running colab stop..."
     stop_out="$(run_colab_stop_with_timeout 2>&1)"
     stop_rc=$?
@@ -223,9 +234,19 @@ while true; do
 
   if [ "$state" = "RUNNING" ]; then
     stopped_checks=0
+    notified_idle=0
     log "ALIVE | pids=$pids | GPU=$gpu | $progress"
     sleep "$INTERVAL_SEC"
   elif [ "$state" = "STOPPED" ]; then
+    if [ "$AUTO_STOP" = "0" ]; then
+      if [ "$notified_idle" -eq 0 ]; then
+        notified_idle=1
+        notify_mac "TinyASR job exited; L4 kept alive (AUTO_STOP=0) for next stage."
+      fi
+      log "IDLE (AUTO_STOP=0, keeping VM warm) | GPU=$gpu | last: $progress"
+      sleep "$INTERVAL_SEC"
+      continue
+    fi
     if [ "$stopped_checks" -eq 0 ]; then
       stopped_checks=1
       log "NO PROCESS DETECTED | GPU=$gpu | last: $progress | Re-checking in ${CONFIRM_WAIT_SEC}s before stopping VM..."
