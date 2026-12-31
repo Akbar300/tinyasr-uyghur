@@ -34,8 +34,8 @@ Battle-tested runbook and gotchas from training `tinyasr-uyghur` (`ug-Arab`, `TZ
   | Setting | L4 / A100 (≥22 GB VRAM) | T4 (16 GB VRAM / 12 GiB RAM / 2 vCPU) |
   | :--- | :---: | :---: |
   | `use-bf16` / `use-fp16` | `1` / `0` | `0` / `1` |
-  | `zap-compile-enc` | `1` | `0` |
-  | `max-duration` | `1000` | `180` |
+  | `zap-compile-enc` | `0` *(TorchDynamo crashes on Colab PyTorch 2.14.1 dynamic shapes)* | `0` |
+  | `max-duration` | `550` *(L4 22 GiB safe cap without compile; `1000` OOMs at 22.02 GiB)* | `180` |
   | `V5_MAX_CUTS` | `"320"` | `"48"` |
   | `tdt-budget` | `6.0e8` | `1.5e8` |
   | `num-workers` | `4` | `2` (prevents 12 GiB CPU RAM OOM creep) |

@@ -220,10 +220,10 @@ def test_dynamic_gpu_runtime_config_l4_vs_t4(tmp_path: Path) -> None:
     out_t4 = tmp_path / "rt_t4.json"
 
     cfg_l4, dur_l4 = l21.write_runtime_gpu_config(base_cfg_path, out_l4, sm_major=8, total_vram_gb=22.5)
-    assert dur_l4 == 1000
+    assert dur_l4 == 550
     assert cfg_l4["args"]["use-bf16"] == 1
     assert cfg_l4["args"]["use-fp16"] == 0
-    assert cfg_l4["args"]["zap-compile-enc"] == 1
+    assert cfg_l4["args"]["zap-compile-enc"] == 0
     assert cfg_l4["args"]["num-workers"] == 4
     assert cfg_l4["args"]["v9-manual-gc"] == 50
     assert cfg_l4["env"]["V5_MAX_CUTS"] == "320"

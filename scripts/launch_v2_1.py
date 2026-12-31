@@ -75,14 +75,16 @@ def build_runtime_gpu_config(
 
     is_ampere_plus_large = int(sm_major) >= 8 and float(total_vram_gb) >= 20.0
     if is_ampere_plus_large:
+        # PyTorch 2.14.1+cu130 TorchDynamo crashes with zap-compile-enc=1 on dynamic shapes;
+        # without compile, max_duration=550 keeps safe VRAM headroom on L4 22.0 GiB.
         cfg["args"]["use-bf16"] = 1
         cfg["args"]["use-fp16"] = 0
-        cfg["args"]["zap-compile-enc"] = 1
+        cfg["args"]["zap-compile-enc"] = 0
         cfg["args"]["num-workers"] = 4
         cfg["args"]["v9-manual-gc"] = 50
         cfg["args"]["tdt-budget"] = 600000000
         cfg["env"]["V5_MAX_CUTS"] = "320"
-        max_duration = 1000
+        max_duration = 550
     else:
         cfg["args"]["use-bf16"] = 0
         cfg["args"]["use-fp16"] = 1
