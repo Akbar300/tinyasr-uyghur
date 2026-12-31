@@ -52,3 +52,10 @@ Battle-tested runbook and gotchas from training `tinyasr-uyghur` (`ug-Arab`, `TZ
   ```
   It pings the kernel every **8 minutes**, logs GPU + latest batch loss, double-checks for 90s before stopping on exit/`ALL_DONE.ok`, and sends a macOS notification when finished.
 - **Verify real decoded text early:** Always export an early checkpoint (e.g. step 500) to `.tzf.gz` and decode 5 dev utterances through `libtinyasr.so` before waiting hours—confirming non-empty `UEY` text, punctuation (`،`, `.`, `-`), and healthy RTF (`0.13–0.36×` on CPU).
+
+## 5. Never Lose Ephemeral `/content/` Prep Work Across VM Restarts
+- **Always persist prepared datasets & manifests back to Drive (`MyDrive/tinyasr-uyghur/data/v<N>/`) as tar shards + `.jsonl.gz` manifests before starting GPU training** (just like `v1.0` persisted `audio_16k_000..003.tar` + `data_prep_done.ok`).
+  - Never leave multi-minute CPU extractions (like streaming 12k clips from a 10.46 GB `.tar.gz`, FolkSpeech splits, or dual-teacher pseudo-labels) ONLY on Colab's ephemeral `/content/` SSD.
+  - On a fresh VM, unpack a cached Drive tar shard directly to `/content/` in ~1–2 minutes instead of re-streaming/re-synthesizing for 20–60 minutes.
+- **Avoid burning GPU compute units on long CPU-only data prep:** Whenever data prep takes >15 min and doesn't need a GPU, run it on a cheap CPU/high-RAM runtime first, save tar shards + `prep_done.ok` to Drive, then spin up L4/T4 strictly for GPU training/QAT.
+- **Watchdog progress display:** When `build_*_data.py` is running before `train.py` starts, prefer checking `/content/*_pipeline.log` if its mtime is newer than `exp/*/log/log-*`, so the watchdog doesn't show stale log lines from an earlier session.
