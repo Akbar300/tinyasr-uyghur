@@ -7,6 +7,8 @@ worker = pathlib.Path("/content/v2_0_pipeline_bg.py")
 worker.write_text(
     r'''import gzip, json, os, pathlib, shutil, subprocess, sys, time
 
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 DRIVE = pathlib.Path("/content/drive/MyDrive/tinyasr-uyghur")
 EXP = DRIVE / "exp"
 EXPORT = DRIVE / "export"
@@ -27,7 +29,7 @@ def _detect_max_dur():
         if torch.cuda.is_available():
             props = torch.cuda.get_device_properties(0)
             if props.total_memory >= 20 * 1024**3 and props.major >= 8:
-                return 550  # L4 22.0 GiB safe cap with zap-compile-enc=0 (1000 OOMs at 22.02 GiB)
+                return 320  # L4 22.0 GiB safe cap with zap-compile-enc=0 (550 OOMs post-valid at 21.54 GiB)
     except Exception:
         pass
     return 180

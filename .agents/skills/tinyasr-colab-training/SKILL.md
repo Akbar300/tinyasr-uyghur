@@ -35,9 +35,9 @@ Battle-tested runbook and gotchas from training `tinyasr-uyghur` (`ug-Arab`, `TZ
   | :--- | :---: | :---: |
   | `use-bf16` / `use-fp16` | `1` / `0` | `0` / `1` |
   | `zap-compile-enc` | `0` *(TorchDynamo crashes on Colab PyTorch 2.14.1 dynamic shapes)* | `0` |
-  | `max-duration` | `550` *(L4 22 GiB safe cap without compile; `1000` OOMs at 22.02 GiB)* | `180` |
+  | `max-duration` | `320` *(L4 22 GiB safe cap without compile + `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`; `550` OOMs post-valid)* | `180` |
   | `V5_MAX_CUTS` | `"320"` | `"48"` |
-  | `tdt-budget` | `6.0e8` | `1.5e8` |
+  | `tdt-budget` | `3.0e8` | `1.5e8` |
   | `num-workers` | `4` | `2` (prevents 12 GiB CPU RAM OOM creep) |
   | `v9-manual-gc` | `50` | `20` (prevents multi-hour GC leak) |
 - **Never run CPU export/decode (`export_ug_tzf.py` + `libtinyasr.so`) concurrently with training on a 12 GiB T4 VM.**
