@@ -45,3 +45,18 @@ training recipes derived from the following open-source projects and datasets:
    Attribution: Upstream TelegramMessenger/TinyASR Turkic checkpoints (including
    uz baseline reference audited in docs/uz_baseline_audit.md) credit kotib.ai
    for Uzbek speech data contributions.
+
+8. OpenSLR SLR28 — Room Impulse Response and Noise Database (RIRS_NOISES)
+   https://www.openslr.org/28/
+   License: Apache License 2.0
+   Used for: Room impulse response (RIR) and ambient noise augmentation in v1.1 and v2.0.
+
+9. mustafakali/UyZh-FolkSpeech
+   https://huggingface.co/datasets/mustafakali/UyZh-FolkSpeech
+   License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+   Used for: Conversational Uyghur sentences, proverbs, and colloquial vocabulary in v2.0.
+
+10. UyCode/whisper-large-v3-turbo-uyghur
+    https://huggingface.co/UyCode/whisper-large-v3-turbo-uyghur
+    License: MIT License
+    Used for: Offline teacher verification/pseudo-labeling of speaker-disjoint Common Voice 28.0 unvalidated clips in v2.0.

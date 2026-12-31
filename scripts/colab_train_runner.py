@@ -124,6 +124,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         help="Optional --v5-pad-end string, e.g. '0.5,0.2,1.0,/content/noise_wavs'.",
     )
+    p.add_argument(
+        "--bpe-dropout",
+        type=float,
+        default=0.0,
+        help="Optional SentencePiece BPE dropout for V5_BPE_DROPOUT (default: 0.0).",
+    )
     p.add_argument("--master-port", type=int, default=12355, help="DDP master port.")
     p.add_argument(
         "--qat",
@@ -321,7 +327,7 @@ def plan_launch(a: argparse.Namespace) -> dict[str, Any]:
             "V5_TOK_SIZE": str(config.get("tokenizer_size", 1024)),
             "V5_OWN_PIECES": env.get("V5_OWN_PIECES", str(a.langs)),
             "V5_TOK_ALIAS": env.get("V5_TOK_ALIAS", ""),
-            "V5_BPE_DROPOUT": "0.0",
+            "V5_BPE_DROPOUT": str(a.bpe_dropout),
             "LHOTSE_DUR_TOL": "30.0",
             "NCCL_NVLS_ENABLE": "0",
             "OMP_NUM_THREADS": "1",

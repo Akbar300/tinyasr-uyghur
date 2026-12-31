@@ -11,9 +11,10 @@ COLAB_BIN="${COLAB_BIN:-$HOME/.local/bin/colab}"
 INTERVAL_SEC="${INTERVAL_SEC:-480}"        # 8 minutes between pings
 TIMEOUT_SEC="${TIMEOUT_SEC:-40}"           # Fail fast on hung websockets
 CONFIRM_WAIT_SEC="${CONFIRM_WAIT_SEC:-90}" # Re-check before stopping (protects stage handoffs)
-REMOTE_LOG="${REMOTE_LOG:-/content/gpu_pipeline.log}"
+REMOTE_LOG="${REMOTE_LOG:-/content/v1_1_pipeline.log}"
 LOCAL_LOG="${LOCAL_LOG:-./tinyasr_watch.log}"
-PROC_PATTERN="${PROC_PATTERN:-gpu_pipeline_bg\.py|zapformer_v10/train\.py|colab_train_runner|checkpoint\.py|export_ug_tzf|eval_asr}"
+DONE_FILE="${DONE_FILE:-export/ALL_DONE_V1_1.ok}"
+PROC_PATTERN="${PROC_PATTERN:-v1_1_pipeline_bg\.py|zapformer_v10/train\.py|colab_train_runner|checkpoint\.py|export_ug_tzf|eval_asr}"
 
 log() {
   local line="[$(date '+%Y-%m-%d %H:%M:%S')] $*"
@@ -28,11 +29,13 @@ notify_mac() {
 run_colab_probe() {
   "$COLAB_BIN" exec -s "$SESSION" --timeout "$TIMEOUT_SEC" \
     --env "WATCH_LOG=$REMOTE_LOG" \
+    --env "WATCH_DONE_FILE=$DONE_FILE" \
     --env "WATCH_PROC=$PROC_PATTERN" <<'PY'
 import os, pathlib, re, subprocess
 
-log_path = os.environ.get("WATCH_LOG", "/content/gpu_pipeline.log")
-pattern = re.compile(os.environ.get("WATCH_PROC", r"gpu_pipeline_bg\.py|zapformer_v10/train\.py"))
+log_path = os.environ.get("WATCH_LOG", "/content/v1_1_pipeline.log")
+done_file = os.environ.get("WATCH_DONE_FILE", "export/ALL_DONE_V1_1.ok")
+pattern = re.compile(os.environ.get("WATCH_PROC", r"v1_1_pipeline_bg\.py|zapformer_v10/train\.py"))
 
 # 1. Check whether any pipeline / training / export / eval process is alive
 ps = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True)
@@ -60,10 +63,10 @@ except Exception:
 
 # 3. Check ALL_DONE flag & extract latest progress line
 drive = pathlib.Path("/content/drive/MyDrive/tinyasr-uyghur")
-done = (drive / "export/ALL_DONE.ok").exists()
+done = (drive / done_file).exists()
 
 progress = ""
-for s in ("exp/ug_zap_v10_qat", "exp/ug_zap_v10_s2", "exp/ug_zap_v10_s1"):
+for s in ("exp/ug_zap_v11_qat", "exp/ug_zap_v11_slr28"):
     lg = drive / s / "log"
     if lg.exists():
         fs = sorted(lg.glob("log-*"))
@@ -127,7 +130,7 @@ while true; do
     stop_out="$("$COLAB_BIN" stop -s "$SESSION" 2>&1)"
     stop_rc=$?
     log "colab stop finished (exit $stop_rc): $(printf '%s' "$stop_out" | tr '\n' ' ')"
-    notify_mac "TinyASR Uyghur finished! ug.tzf.gz saved to Drive; VM stopped."
+    notify_mac "TinyASR Uyghur v1.1 finished! ug_v1.1.tzf.gz saved to Drive; VM stopped."
     exit "$stop_rc"
   fi
 

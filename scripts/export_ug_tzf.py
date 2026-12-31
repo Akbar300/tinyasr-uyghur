@@ -126,6 +126,8 @@ def export_ug_tzf(
     use_int4: bool = True,
     keep_uncompressed: bool = False,
     tinyasr_train_dir: Path | None = None,
+    vad_on: float | None = None,
+    vad_off: float | None = None,
 ) -> dict[str, Any]:
     """Export Zapformer checkpoint to TZF7 (.tzf / .tzf.gz) and verify via upstream model_io.read_tzf."""
     _ensure_train_on_syspath(tinyasr_train_dir)
@@ -144,17 +146,144 @@ def export_ug_tzf(
     tzf_path = out_path.with_suffix("") if want_gz else out_path
     gz_path = out_path if want_gz else Path(f"{out_path}.gz")
 
-    export_tzf_zapformer.export_zap(
-        ckpt_path=str(Path(ckpt_path).resolve()),
-        tok_dir=str(Path(tok_dir).resolve()),
-        out_path=str(tzf_path),
-        langs=langs,
-        tok_size=tok_size,
-        own_pieces=own,
-        tok_alias=tok_alias,
-        use_int8=use_int8,
-        use_int4=use_int4,
-    )
+    extra_text: dict[str, str] = {}
+    if vad_on is not None:
+        extra_text["vad_on"] = f"{vad_on:.2f}"
+    if vad_off is not None:
+        extra_text["vad_off"] = f"{vad_off:.2f}"
+
+    if not extra_text:
+        export_tzf_zapformer.export_zap(
+            ckpt_path=str(Path(ckpt_path).resolve()),
+            tok_dir=str(Path(tok_dir).resolve()),
+            out_path=str(tzf_path),
+            langs=langs,
+            tok_size=tok_size,
+            own_pieces=own,
+            tok_alias=tok_alias,
+            use_int8=use_int8,
+            use_int4=use_int4,
+        )
+    else:
+        import struct
+        sd = load_model_state(str(Path(ckpt_path).resolve()))
+        pieces = export_tzf_zapformer.load_pieces(str(Path(tok_dir).resolve()), langs, tok_size, own, tok_alias)
+        ns = 0
+        while f"encoder.encoders.{ns}.proj.weight" in sd:
+            ns += 1
+        assert ns > 0, "Not a Zapformer checkpoint"
+        d0 = int(sd["encoder_embed.out.weight"].shape[0])
+        enc_dim = int(sd["joiner.encoder_proj.weight"].shape[1])
+        out_ds = enc_dim // d0
+        cfg = {
+            "arch": 1,
+            "n_stacks": ns,
+            "output_downsampling_factor": out_ds,
+            "left_context": 128,
+            "chunk": 16,
+            "context": int(sd["decoder.conv.weight"].shape[-1]) + (
+                int(sd["decoder.conv2_dw.weight"].shape[-1]) - 1 if "decoder.conv2_dw.weight" in sd else 0
+            ),
+            "dec_conv2_k": int(sd["decoder.conv2_dw.weight"].shape[-1]) if "decoder.conv2_dw.weight" in sd else 0,
+            "n_langs": len(langs),
+            "shared": 32,
+            "lang_size": tok_size,
+            "first_block_all": 0,
+        }
+        for s in range(ns):
+            base = f"encoder.encoders.{s}"
+            pw = sd[f"{base}.proj.weight"]
+            dim, full_dim = int(pw.shape[0]), int(pw.shape[1])
+            ds = full_dim // d0
+            nl = int(sd[f"{base}.residual_scales"].shape[0]) - 1
+            l0 = f"{base}.layers.0"
+            rel_w = sd[f"{l0}.self_attn.rel_pos.weight"]
+            heads, pd = int(rel_w.shape[0]), int(rel_w.shape[1])
+            qkp_out = int(sd[f"{l0}.self_attn.qkp_in_proj.weight"].shape[0])
+            qd = (qkp_out - heads * pd) // (2 * heads)
+            vg_out = int(sd[f"{l0}.self_attn.vg_in_proj.weight"].shape[0])
+            vd = vg_out // (3 * heads)
+            ck_key = f"{l0}.conv_module.depthwise_conv.weight"
+            kernel = int(sd[ck_key].shape[-1]) if ck_key in sd else 0
+            cfg[f"encoder_dim.{s}"] = dim
+            cfg[f"num_encoder_layers.{s}"] = nl
+            cfg[f"downsampling_factor.{s}"] = ds
+            cfg[f"num_heads.{s}"] = heads
+            cfg[f"query_head_dim.{s}"] = qd
+            cfg[f"value_head_dim.{s}"] = vd
+            cfg[f"pos_head_dim.{s}"] = pd
+            cfg[f"cnn_module_kernel.{s}"] = kernel
+        text = {"arch": "zapformer"}
+        for k, code in enumerate(langs):
+            text[f"lang.{k}"] = code
+        own_p = Path(tok_dir).resolve() / "own.json"
+        if own_p.exists():
+            own_map = json.loads(own_p.read_text(encoding="utf-8"))
+            for k, code in enumerate(langs):
+                if own_map.get(code):
+                    text[f"lang.{k}.own"] = own_map[code]
+        text.update(extra_text)
+        keep = {}
+        for k, v in sd.items():
+            if k.startswith(("simple_am_proj.", "simple_lm_proj.", "ctc_output.")):
+                continue
+            arr = v.detach().float().cpu().numpy()
+            if arr.ndim == 0:
+                arr = arr.reshape(1)
+            if k.endswith(".proj.weight") and k.startswith("encoder.encoders."):
+                arr = arr * ((arr.shape[1] ** -0.5) / 0.3)
+            keep[k] = arr
+        buf = bytearray(b"TZF7")
+        buf += struct.pack("<I", len(cfg))
+        for k, v in cfg.items():
+            export_tzf_zapformer.write_str(buf, k)
+            buf += struct.pack("<i", int(v))
+        buf += struct.pack("<I", len(text))
+        for k, v in text.items():
+            export_tzf_zapformer.write_str(buf, k)
+            export_tzf_zapformer.write_str(buf, v)
+        buf += struct.pack("<I", len(keep))
+        for k, arr in keep.items():
+            export_tzf_zapformer.write_str(buf, k)
+            quant = (
+                (use_int8 or use_int4)
+                and arr.ndim == 2
+                and k.endswith(".weight")
+                and ".proj.weight" not in k
+                and "rel_pos.weight" not in k
+                and arr.shape[1] % 16 == 0
+                and arr.shape[0] >= 64
+            )
+            if not quant:
+                buf += struct.pack("<BB", 0, arr.ndim)
+                for d in arr.shape:
+                    buf += struct.pack("<I", d)
+                export_tzf_zapformer.align4(buf)
+                buf += arr.astype("<f4").tobytes()
+            else:
+                is_hi = k.startswith(("decoder.", "joiner.", "encoder_embed.", "lang_"))
+                bits = 8 if (not use_int4 or is_hi or arr.shape[1] % 64 != 0) else 4
+                group = (
+                    arr.shape[1]
+                    if k in ("decoder.embedding.weight", "joiner.output_linear.weight", "encoder_embed.out.weight")
+                    else 64
+                )
+                if arr.shape[1] % group != 0:
+                    group = arr.shape[1]
+                q_bytes, s_bytes = export_tzf_zapformer.quant_row(arr, bits, group)
+                buf += struct.pack("<BB", 1, arr.ndim)
+                for d in arr.shape:
+                    buf += struct.pack("<I", d)
+                buf += struct.pack("<BIB", bits, group, 1)
+                export_tzf_zapformer.align4(buf)
+                buf += q_bytes
+                export_tzf_zapformer.align4(buf)
+                buf += s_bytes
+        buf += struct.pack("<I", len(pieces))
+        for p in pieces:
+            export_tzf_zapformer.write_str(buf, p)
+        tzf_path.parent.mkdir(parents=True, exist_ok=True)
+        tzf_path.write_bytes(buf)
 
     _compress_gzip_deterministic(tzf_path, gz_path)
     tzf_bytes = tzf_path.stat().st_size
@@ -221,6 +350,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--tok-alias", default="")
     ap.add_argument("--int8", type=int, default=0)
     ap.add_argument("--int4", type=int, default=1)
+    ap.add_argument("--vad-on", type=float, default=None, help="Optional TZF7 Silero VAD onset threshold (e.g. 0.22)")
+    ap.add_argument("--vad-off", type=float, default=None, help="Optional TZF7 Silero VAD offset threshold (e.g. 0.14)")
     ap.add_argument("--keep-uncompressed", action="store_true")
     return ap
 
@@ -248,6 +379,8 @@ def main(argv: list[str] | None = None) -> None:
         use_int4=bool(args.int4),
         keep_uncompressed=args.keep_uncompressed,
         tinyasr_train_dir=args.tinyasr_train_dir,
+        vad_on=args.vad_on,
+        vad_off=args.vad_off,
     )
     print(json.dumps(report, indent=2, ensure_ascii=False))
 
