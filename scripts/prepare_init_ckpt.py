@@ -92,6 +92,15 @@ def prepare_init_ckpt(
     mapped_lang_tensors: list[str] = []
 
     for k, arr in donor_sd.items():
+        if arr.shape == (1,) and k.rsplit(".", 1)[-1] in {
+            "ballast_frames",
+            "ballast_rms",
+            "eps",
+            "g",
+            "offset",
+            "scale",
+        }:
+            arr = arr.reshape(())
         if k in ("lang_embed.weight", "lang_dec.weight"):
             arr_f = arr.astype(np.float32, copy=False)
             out = np.zeros_like(arr_f, dtype=np.float32)
