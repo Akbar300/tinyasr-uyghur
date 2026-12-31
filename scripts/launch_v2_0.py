@@ -18,6 +18,22 @@ NOISE_V2 = pathlib.Path("/content/noise_wavs_v2")
 RUNTIME_CFG = pathlib.Path("/content/zapformer_ug_runtime.json")
 LIB = "/content/dkaraush-tinyasr/target/release/libtinyasr.so"
 VAD = "/content/dkaraush-tinyasr/models/silero_vad.onnx.gz"
+THREADS = str(min(4, os.cpu_count() or 2))
+
+# Auto-detect L4/A100 (>=20 GB VRAM, Ampere/Ada bf16) vs T4 (16 GB VRAM)
+def _detect_max_dur():
+    try:
+        import torch
+        if torch.cuda.is_available():
+            props = torch.cuda.get_device_properties(0)
+            if props.total_memory >= 20 * 1024**3 and props.major >= 8:
+                return 1000
+    except Exception:
+        pass
+    return 180
+
+MAX_DUR = _detect_max_dur()
+print(f"[v2.0] Hardware profile: MAX_DUR={MAX_DUR}, EVAL_THREADS={THREADS}", flush=True)
 
 V20_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -61,7 +77,7 @@ for ds, manifest_name in (
             "--ref-jsonl", str(MANIFEST_SSD / manifest_name),
             "--hyp-jsonl", str(V11_DIR / f"hyps_v1.1_{ds}_full_context_beam4.jsonl"),
             "--libtinyasr", LIB, "--model-tzf", str(v11_model), "--vad-onnx", VAD,
-            "--lang", "ug", "--threads", "2", "--beam", "4",
+            "--lang", "ug", "--threads", THREADS, "--beam", "4",
             "--dataset-name", ds, "--mode", "full_context_beam4",
             "--out-json", str(out_j),
             "--out-md", str(V11_DIR / f"eval_v1.1_{ds}_full_context_beam4.md"),
@@ -88,7 +104,7 @@ run([
     "--dev", str(MANIFEST_SSD / "cv28_dev.jsonl.gz"),
     "--langs", "ug",
     "--start-step", "24500", "--end-step", "29500", "--cooldown", "2000",
-    "--lr-scale", "0.14", "--max-duration", "180", "--save-every", "500",
+    "--lr-scale", "0.14", "--max-duration", str(MAX_DUR), "--save-every", "500",
     "--bpe-dropout", "0.10",
 ] + pad_s1)
 
@@ -110,7 +126,7 @@ run([
     "--dev", str(MANIFEST_SSD / "cv28_dev.jsonl.gz"),
     "--langs", "ug",
     "--start-step", "29500", "--end-step", "31000", "--cooldown", "1500",
-    "--lr-scale", "0.08", "--max-duration", "180", "--save-every", "500",
+    "--lr-scale", "0.08", "--max-duration", str(MAX_DUR), "--save-every", "500",
     "--bpe-dropout", "0.0",
 ] + pad_s2)
 
@@ -148,7 +164,7 @@ run([
     "--dev", str(MANIFEST_SSD / "cv28_dev.jsonl.gz"),
     "--langs", "ug", "--qat",
     "--start-step", "31000", "--end-step", "32200", "--cooldown", "1000",
-    "--lr-scale", "0.08", "--max-duration", "180", "--save-every", "300",
+    "--lr-scale", "0.08", "--max-duration", str(MAX_DUR), "--save-every", "300",
     "--bpe-dropout", "0.0",
 ])
 
@@ -201,7 +217,7 @@ for ds, ref_p, mode, model_p, tag in eval_jobs:
         "--ref-jsonl", str(ref_p),
         "--hyp-jsonl", str(V20_DIR / f"hyps_{tag}_{ds}_{mode}.jsonl"),
         "--libtinyasr", LIB, "--model-tzf", str(model_p), "--vad-onnx", VAD,
-        "--lang", "ug", "--threads", "2", "--beam", "4",
+        "--lang", "ug", "--threads", THREADS, "--beam", "4",
         "--dataset-name", ds, "--mode", mode,
         "--out-json", str(V20_DIR / f"eval_{tag}_{ds}_{mode}.json"),
         "--out-md", str(V20_DIR / f"eval_{tag}_{ds}_{mode}.md"),
