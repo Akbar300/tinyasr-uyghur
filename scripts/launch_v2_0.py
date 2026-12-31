@@ -27,7 +27,7 @@ def _detect_max_dur():
         if torch.cuda.is_available():
             props = torch.cuda.get_device_properties(0)
             if props.total_memory >= 20 * 1024**3 and props.major >= 8:
-                return 1000
+                return 550  # L4 22.0 GiB safe cap with zap-compile-enc=0 (1000 OOMs at 22.02 GiB)
     except Exception:
         pass
     return 180
