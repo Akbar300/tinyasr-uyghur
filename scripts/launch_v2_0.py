@@ -8,6 +8,7 @@ worker.write_text(
     r'''import gzip, json, os, pathlib, shutil, subprocess, sys, time
 
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
 
 DRIVE = pathlib.Path("/content/drive/MyDrive/tinyasr-uyghur")
 EXP = DRIVE / "exp"
@@ -128,17 +129,18 @@ run([
     "--dev", str(MANIFEST_SSD / "cv28_dev.jsonl.gz"),
     "--langs", "ug",
     "--start-step", "29500", "--end-step", "31000", "--cooldown", "1500",
-    "--lr-scale", "0.08", "--max-duration", str(MAX_DUR), "--save-every", "500",
+    "--lr-scale", "0.08", "--max-duration", str(MAX_DUR), "--save-every", "250",
     "--bpe-dropout", "0.0",
 ] + pad_s2)
 
 soup_v20 = exp_s2 / "soup_fp32.pt"
 if not soup_v20.exists():
+    # Cooldown-tail-only soup (strictly excludes pre-Stage-B checkpoint-29500.pt)
     ckpts = [
         p for p in (
-            exp_s2 / "checkpoint-29500.pt",
-            exp_s2 / "checkpoint-30000.pt",
+            exp_s2 / "checkpoint-30250.pt",
             exp_s2 / "checkpoint-30500.pt",
+            exp_s2 / "checkpoint-30750.pt",
             exp_s2 / "checkpoint-31000.pt",
             exp_s2 / "epoch-1.pt",
         )
