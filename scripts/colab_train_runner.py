@@ -130,6 +130,24 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="Optional SentencePiece BPE dropout for V5_BPE_DROPOUT (default: 0.0).",
     )
+    p.add_argument(
+        "--v5-distill",
+        type=int,
+        default=0,
+        help="Enable self-distillation to frozen starting checkpoint (0 or 1, default: 0).",
+    )
+    p.add_argument(
+        "--v5-distill-weight",
+        type=float,
+        default=1.0,
+        help="Weight for --v5-distill encoder loss (default: 1.0).",
+    )
+    p.add_argument(
+        "--v5-distill-langs",
+        type=str,
+        default="",
+        help="Comma-separated languages for --v5-distill (defaults to --langs when enabled).",
+    )
     p.add_argument("--master-port", type=int, default=12355, help="DDP master port.")
     p.add_argument(
         "--qat",
@@ -233,9 +251,12 @@ def plan_launch(a: argparse.Namespace) -> dict[str, Any]:
             "v5-lr-scale": a.lr_scale,
             "max-duration": a.max_duration,
             "save-every-n": a.save_every,
-            "v5-distill": 0,
+            "v5-distill": int(a.v5_distill),
         }
     )
+    if int(a.v5_distill):
+        train_args["v5-distill-weight"] = float(a.v5_distill_weight)
+        train_args["v5-distill-langs"] = str(a.v5_distill_langs).strip() or str(a.langs)
     if a.pad_end:
         train_args["v5-pad-end"] = a.pad_end
 

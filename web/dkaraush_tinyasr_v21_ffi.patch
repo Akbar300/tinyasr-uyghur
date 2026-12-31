@@ -1,0 +1,131 @@
+diff --git a/include/tinyasr.h b/include/tinyasr.h
+--- a/include/tinyasr.h
++++ b/include/tinyasr.h
+@@ -51,6 +51,10 @@
+  * "\n\n" words (with join=true) at line and paragraph boundaries. Returns 1 on success, 0 on failure (reason in err). */
+ int tinyasr_set_para(tinyasr_models *m, const uint8_t *para, size_t para_len, char *err, size_t err_len);
+ int tinyasr_set_para_file(tinyasr_models *m, const char *para_path, char *err, size_t err_len);
++/* Override Silero VAD hysteresis thresholds in RAM (0.0 <= vad_off <= vad_on <= 1.0) while no session or file is
++ * running. Allows a single .tzf.gz model to switch between bedside (e.g. 0.22/0.14) and noisy (0.50/0.35) modes at
++ * runtime. Returns 1 on success, 0 on NULL or invalid thresholds. */
++int tinyasr_set_vad_thresholds(tinyasr_models *m, float vad_on, float vad_off);
+ void tinyasr_free(tinyasr_models *m);
+ uint32_t tinyasr_chunk_ms(const tinyasr_models *m); /* 0 for NULL */
+ /* The model's languages: codes its file names ("en", "uz-Cyrl", ...), in its order; the library knows none of its
+@@ -150,6 +154,9 @@
+  * score <= 0 uses the default (1.5). Passing all NULL/empty clears biasing. */
+ void tinyasr_session_set_context(tinyasr_session *s, const char *title, const char *description,
+                                  const char *caption, float score);
++/* Context biasing from explicit newline-separated hotword phrases (bypasses automatic text extraction / Latin casing
++ * heuristics and the 32-phrase cap). score <= 0 uses the default (1.5). NULL or empty clears biasing. */
++void tinyasr_session_set_phrases(tinyasr_session *s, const char *phrases, float score);
+ void tinyasr_session_free(tinyasr_session *s);
+ 
+ /* A recorded file, fed in chunks (16 kHz mono float; lang (exactly one), beam and err as for sessions): only the full-context pass,
+@@ -160,6 +167,7 @@
+ tinyasr_file *tinyasr_file_new(const tinyasr_models *m, const char *lang, uint32_t beam, char *err, size_t err_len);
+ void tinyasr_file_set_context(tinyasr_file *f, const char *title, const char *description,
+                               const char *caption, float score);
++void tinyasr_file_set_phrases(tinyasr_file *f, const char *phrases, float score);
+ void tinyasr_file_push(tinyasr_file *f, const float *pcm, size_t n);
+ void tinyasr_file_finish(tinyasr_file *f);
+ const char *tinyasr_file_lang(const tinyasr_file *f);
+diff --git a/src/ffi.rs b/src/ffi.rs
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -319,6 +319,21 @@
+     }
+ }
+ 
++/// Override Silero VAD hysteresis thresholds in RAM (`0.0 <= vad_off <= vad_on <= 1.0`).
++/// Call while no session or file uses `m`. Returns 1 on success, 0 on null or invalid thresholds.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_set_vad_thresholds(m: *mut Models, vad_on: f32, vad_off: f32) -> i32 {
++    // SAFETY: m is null or came from tinyasr_load, and no session or file uses it at the moment.
++    let Some(m) = (unsafe { m.as_mut() }) else {
++        return 0;
++    };
++    if m.set_vad_thresholds(vad_on, vad_off).is_ok() { 1 } else { 0 }
++}
++
++fn parse_phrases(raw: &str) -> Vec<&str> {
++    raw.lines().map(str::trim).filter(|p| !p.is_empty()).collect()
++}
++
+ /// Run the bigger steps on up to `threads` threads (0, 1: only the calling one). See `Models::set_threads`.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn tinyasr_set_threads(m: *mut Models, threads: u32) {
+@@ -486,6 +501,23 @@
+     s.s.set_context(&sources, score);
+ }
+ 
++/// Set context biasing for a live session from explicit newline-separated hotword phrases
++/// (bypasses automatic text extraction / Latin casing heuristics and the 32-phrase cap).
++/// `score <= 0` uses the default (`1.5`). Passing NULL or empty clears biasing.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_session_set_phrases(
++    s: *mut CSession,
++    phrases: *const c_char,
++    score: f32,
++) {
++    // SAFETY: s is null or came from tinyasr_session_new; phrases is null or NUL-terminated UTF-8.
++    let Some(s) = (unsafe { s.as_mut() }) else {
++        return;
++    };
++    let list = parse_phrases(unsafe { text(phrases) });
++    s.s.set_context_phrases(&list, score);
++}
++
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn tinyasr_session_free(s: *mut CSession) {
+     if !s.is_null() {
+@@ -532,6 +564,23 @@
+     let (t, d, c) = unsafe { (text(title), text(description), text(caption)) };
+     let sources = [(t, 2.0f32), (c, 1.3f32), (d, 1.0f32)];
+     f.f.set_context(&sources, score);
++}
++
++/// Set context biasing for a file transcription from explicit newline-separated hotword phrases
++/// (bypasses automatic text extraction / Latin casing heuristics and the 32-phrase cap).
++/// `score <= 0` uses the default (`1.5`). Passing NULL or empty clears biasing.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_file_set_phrases(
++    f: *mut CFile,
++    phrases: *const c_char,
++    score: f32,
++) {
++    // SAFETY: f is null or came from tinyasr_file_new; phrases is null or NUL-terminated UTF-8.
++    let Some(f) = (unsafe { f.as_mut() }) else {
++        return;
++    };
++    let list = parse_phrases(unsafe { text(phrases) });
++    f.f.set_context_phrases(&list, score);
+ }
+ 
+ /// Append `n` samples (16 kHz mono float) to the file transcription.
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -246,6 +246,22 @@
+         (self.asr.chunk * 20) as u32
+     }
+ 
++    /// Override Silero VAD hysteresis thresholds in RAM (`0.0 <= vad_off <= vad_on <= 1.0`).
++    /// Call while no session or file using these models is running.
++    pub fn set_vad_thresholds(&mut self, vad_on: f32, vad_off: f32) -> Result<(), &'static str> {
++        if !(vad_on.is_finite()
++            && vad_off.is_finite()
++            && (0.0..=1.0).contains(&vad_on)
++            && (0.0..=1.0).contains(&vad_off)
++            && vad_off <= vad_on)
++        {
++            return Err("vad thresholds: expected 0.0 <= vad_off <= vad_on <= 1.0");
++        }
++        self.asr.vad_on = vad_on;
++        self.asr.vad_off = vad_off;
++        Ok(())
++    }
++
+     /// P(the speaker has finished) at the end of `turn` (the audio since the last sentence end, with the pause); None
+     /// without the head or for a turn too short to decode.
+     fn eou(&self, turn: &[f32], lang: usize) -> Option<f32> {

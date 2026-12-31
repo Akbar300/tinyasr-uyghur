@@ -425,7 +425,7 @@ def run_tinyasr_ffi(
             if not audio_path:
                 raise ValueError(f"Reference row {utt_id} has no 'audio' field for --libtinyasr")
             if use_streaming:
-                out = ffi.transcribe_streaming(audio_path, lang=lang, chunk_samples=5120, beam=1, low_cpu=1)
+                out = ffi.transcribe_streaming(audio_path, lang=lang, chunk_samples=5120, beam=beam, low_cpu=1)
             else:
                 out = ffi.transcribe_full_context(audio_path, lang=lang, beam=beam)
             results.append(
