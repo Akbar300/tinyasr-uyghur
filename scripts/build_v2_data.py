@@ -266,12 +266,14 @@ def stage1_folkspeech(raw_dir: Path, audio_dir: Path, manifest_dir: Path) -> tup
             zf.extractall(folk_root)
         zpath.unlink(missing_ok=True)
 
-    # Index all audio files by stem and relative path
+    # Index all audio files by (speaker_dir, stem) and stem
+    wav_by_spk_id: dict[tuple[str, str], Path] = {}
     wav_by_name: dict[str, Path] = {}
     for p in folk_root.rglob("*"):
         if p.is_file() and p.suffix.lower() in (".wav", ".mp3", ".flac", ".m4a", ".ogg"):
             wav_by_name[p.name] = p
             wav_by_name[p.stem] = p
+            wav_by_spk_id[(p.parent.name.upper(), p.stem.upper())] = p
 
     # Find metadata CSV/TSV/JSONL
     meta_files = [
@@ -289,12 +291,13 @@ def stage1_folkspeech(raw_dir: Path, audio_dir: Path, manifest_dir: Path) -> tup
                 if not reader.fieldnames:
                     continue
                 cols = [c.lower() for c in reader.fieldnames]
-                if not any(k in cols for k in ("uyghur", "text", "uey", "sentence", "transcript", "ug")):
+                if not any(k in cols for k in ("uy", "uyghur", "text", "uey", "sentence", "transcript", "ug")):
                     continue
                 for row in reader:
                     low = {k.lower(): (v or "").strip() for k, v in row.items() if k}
                     text_raw = (
-                        low.get("uyghur")
+                        low.get("uy")
+                        or low.get("uyghur")
                         or low.get("uey")
                         or low.get("ug")
                         or low.get("text")
@@ -303,7 +306,7 @@ def stage1_folkspeech(raw_dir: Path, audio_dir: Path, manifest_dir: Path) -> tup
                         or ""
                     )
                     item_id = low.get("id") or low.get("utt_id") or low.get("item_id") or ""
-                    audio_ref = low.get("audio") or low.get("path") or low.get("file") or low.get("filename") or ""
+                    audio_ref = low.get("out_path") or low.get("audio") or low.get("path") or low.get("file") or low.get("filename") or ""
                     spk = low.get("speaker") or low.get("speaker_id") or ""
                     if not text_raw:
                         continue
@@ -353,12 +356,16 @@ def stage1_folkspeech(raw_dir: Path, audio_dir: Path, manifest_dir: Path) -> tup
         if not text_norm or not validate_uey_transcript(text_norm, allow_digits=True, allow_latin=False)[0]:
             continue
         matched_paths: list[Path] = []
-        if e["audio"]:
-            base = Path(e["audio"]).name
+        if e["speaker"] and e["id"]:
+            spk_key = (e["speaker"].upper(), e["id"].upper())
+            if spk_key in wav_by_spk_id:
+                matched_paths = [wav_by_spk_id[spk_key]]
+        if not matched_paths and e["audio"]:
+            base = Path(e["audio"].replace("\\", "/")).name
             if base in wav_by_name:
                 matched_paths = [wav_by_name[base]]
-            elif Path(e["audio"]).stem in wav_by_name:
-                matched_paths = [wav_by_name[Path(e["audio"]).stem]]
+            elif Path(base).stem in wav_by_name:
+                matched_paths = [wav_by_name[Path(base).stem]]
         if not matched_paths and e["id"]:
             key = e["id"].upper()
             if key in wavs_by_item_id:
@@ -374,7 +381,7 @@ def stage1_folkspeech(raw_dir: Path, audio_dir: Path, manifest_dir: Path) -> tup
             seen_audio.add(wkey)
             m_id = id_re.search(wp.name)
             item_id = m_id.group(1).upper() if m_id else (e["id"] or wp.stem)
-            m_spk = re.search(r"(S0\d)", wp.name, re.IGNORECASE)
+            m_spk = re.search(r"(S0\d)", str(wp), re.IGNORECASE)
             spk = m_spk.group(1).upper() if m_spk else (e["speaker"] or "S00")
             is_sent = "-S-" in item_id or len(text_norm.split()) >= 3
             records.append({"item_id": item_id, "speaker": spk, "text": text_norm, "src": wp, "is_sent": is_sent})
