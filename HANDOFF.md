@@ -20,9 +20,13 @@
 
 - **dict_words caveat:** train and test words are different, but all seem to come from the same one speaker. Other voices may gain less.
 
-## 0.1 Running now: conversation A/B
-- `scripts/launch_conv_ab.py` on Colab, log `/content/conv_ab_pipeline.log`. It repeats v2.2's QAT stage with conversations 1 and 3 at 6% of the
-  mix; v2.2 is the control. Result: `export/compare/conv_ab.json`. Judge it on `held_out_conversation` (conversations 2 and 4 only) and `regressions`.
+## 0.1 Conversation A/B: done, it helps (`v2.2c`, not published)
+- `scripts/launch_conv_ab.py` repeated v2.2's QAT stage with conversations 1 and 3 (424 clips, 48.7 min) at 6% of the mix.
+- Held-out conversations 2 and 4 (163 clips): CER 25.6% -> 22.1%, 95% interval of the change -4.4 to -2.6 points; WER 55.0% -> 49.2%.
+  No regressions on the other 7 suites; ambient check passed.
+- **The `conversation` figure for v2.2c in `compare.json` (8.95%) includes its training clips. Do not quote it.**
+- Model: Drive `export/v2.2c/ug_v2.2c.tzf.gz`, sha1 `a845c2ffabf8079a51a053287793ab78536b6ffd`. Publish only after the user confirms the speakers
+  are OK with a public model: the transcripts say "Creators allow academic use".
 
 ## 0.2 Next: podcast labelling trial (v2.3 candidate)
 - Audio: Drive `raw/podcasts/` (24 UyCast, 2 UYUL files). **Not for training until the user confirms the owners' permission.**
