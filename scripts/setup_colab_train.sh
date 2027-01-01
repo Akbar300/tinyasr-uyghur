@@ -40,10 +40,22 @@ patch(T + "zapformer_v10/train.py", [
 patch(T + "checkpoint.py", [("weights_only=True", "weights_only=False", 1)])
 P
 python3 - <<'P'
-import subprocess, sys
-r = subprocess.run([sys.executable, "-c", "import k2"], capture_output=True, text=True)
-if r.returncode:
-    print("k2 import failed:\n" + r.stderr[-1500:]); sys.exit(1)
+# k2 wheels name one patch release of PyTorch; 2.14.0 wheels work on 2.14.1, so compare major.minor, then prove the loss runs
+import importlib.util, subprocess, sys
+from pathlib import Path
+p = Path(importlib.util.find_spec("k2").origin); s = p.read_text()
+old = 'torch.__version__.split("+")[0] != k2_torch_version.split("+")[0]'
+if old in s:
+    p.write_text(s.replace(old, 'torch.__version__.split(".")[:2] != k2_torch_version.split(".")[:2]'))
+test = """
+import k2, torch
+am = torch.randn(1, 5, 8, device="cuda", requires_grad=True); lm = torch.randn(1, 3, 8, device="cuda", requires_grad=True)
+b = torch.tensor([[0, 0, 2, 5]])
+loss = k2.rnnt_loss_smoothed(lm=lm, am=am, symbols=torch.tensor([[1, 2]], device="cuda"),
+                             termination_symbol=0, lm_only_scale=0.25, am_only_scale=0.0, boundary=b.to("cuda"), reduction="sum")
+loss.backward(); assert torch.isfinite(loss) and am.grad is not None; print("k2 loss ok", float(loss))
+"""
+sys.exit(subprocess.run([sys.executable, "-c", test]).returncode)
 P
 (cd TinyASR/train && PYTHONPATH=/content/icefall:/content/TinyASR/train/support:/content/TinyASR/train/support/tdt \
   python3 zapformer_v10/train.py --help >/dev/null)
@@ -63,7 +75,8 @@ P
 touch .restored_v21; }
 for n in dict_16k cv28_v22_16k; do [ -e .restored_$n ] || { tar -xf "$D/data/v2_2/$n.tar" -C /content; touch .restored_$n; echo "  $n"; }; done
 cp "$D"/data/v2_2/*.jsonl.gz "$D"/data/v2_2/mix_v2_2_s?.json manifests/
-echo "[4/4] check"
+echo "[4/4] test lists and check"
+(cd /content/tinyasr-uyghur && python3 scripts/restore_test_lists.py)
 python3 - <<'P'
 import gzip, json, os, sys
 M = "/content/manifests/"; bad = 0
