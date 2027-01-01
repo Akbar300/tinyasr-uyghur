@@ -443,7 +443,10 @@ def run_plan(plan: dict[str, Any], *, dry_run: bool = False) -> int:
 
     if plan["checkpoint_prep_cmd"]:
         print("Preparing checkpoint:", shlex.join(plan["checkpoint_prep_cmd"]), flush=True)
-        subprocess.run(plan["checkpoint_prep_cmd"], check=True)
+        # --v5-distill checkpoints pickle the teacher model, so unpickling needs the recipe on PYTHONPATH
+        prep_env = dict(plan["full_env"])
+        prep_env["PYTHONPATH"] = str(Path(plan["recipe_train_py"]).parent) + os.pathsep + prep_env["PYTHONPATH"]
+        subprocess.run(plan["checkpoint_prep_cmd"], check=True, env=prep_env)
 
     _append_launch_history(exp_dir, plan)
     print("Launching training:", shlex.join(plan["command"]), flush=True)
