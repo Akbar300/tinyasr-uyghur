@@ -269,7 +269,6 @@ def run_v2_1_pipeline(
     """Execute the full v2.1 pipeline on Colab (prep/unpack -> S1 -> S2 -> soup -> QAT -> export -> eval)."""
     exp_root = drive_root / "exp"
     export_root = drive_root / "export"
-    v20_dir = export_root / "v2.0"
     v21_dir = export_root / "v2.1"
     v21_data_cache = drive_root / "data" / "v2_1"
     manifest_ssd = Path("/content/manifests")
@@ -299,6 +298,11 @@ def run_v2_1_pipeline(
         flush=True,
     )
 
+    # Teacher 3 must be a model that does not drop clauses, so v1.1 rather than v2.0
+    teacher3 = export_root / "v1.1" / "ug_v1.1.tzf.gz"
+    if not teacher3.exists():
+        teacher3 = export_root / "ug.tzf.gz"
+
     # 1. Auto-unpack Drive v2_1 cache if v2_1_prep_done.ok exists; otherwise run build_v2_1_data.py
     print("[v2.1 1/6] Checking Drive v2_1 cache / preparing v2.1 datasets...", flush=True)
     from build_v2_1_data import unpack_v2_1_cache
@@ -308,7 +312,7 @@ def run_v2_1_pipeline(
             [
                 "python3", "scripts/build_v2_1_data.py",
                 "--drive-root", str(drive_root),
-                "--v20-model", str(v20_dir / "ug_v2.0.tzf.gz"),
+                "--v20-model", str(teacher3),
                 "--libtinyasr", str(lib_path),
                 "--vad-onnx", str(vad_path),
                 "--aug-hours", "120",
@@ -316,17 +320,11 @@ def run_v2_1_pipeline(
             cwd=str(repo_root),
         )
 
-    # Locate starting checkpoint (v2.0 FP32 soup preferred; fallback to v2.0 step 31000 or v1.1 soup)
-    init_v21 = exp_root / "ug_zap_v20_s2" / "soup_fp32.pt"
+    # Start from the clean v1.1 soup, NOT v2.0: v2.0 Stage A was trained on 953 mislabelled FolkSpeech clips
+    # and skips clauses (folk S01 CER 2.8% -> 46% after Stage A, 19% after Stage B).
+    init_v21 = exp_root / "ug_zap_v11_slr28" / "soup_fp32.pt"
     if not init_v21.exists():
-        for fallback in (
-            exp_root / "ug_zap_v20_s2" / "checkpoint-31000.pt",
-            exp_root / "ug_zap_v20_s2" / "epoch-1.pt",
-            exp_root / "ug_zap_v11_slr28" / "soup_fp32.pt",
-        ):
-            if fallback.exists():
-                init_v21 = fallback
-                break
+        raise FileNotFoundError(f"v2.1 starting checkpoint missing: {init_v21}")
 
     exp_s1 = exp_root / "ug_zap_v21_s1"
     exp_s2 = exp_root / "ug_zap_v21_s2"

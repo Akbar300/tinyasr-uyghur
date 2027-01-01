@@ -346,3 +346,19 @@ def test_colab_train_runner_v5_distill_flags_dry_run(tmp_path: Path) -> None:
     assert "--v5-distill-langs" in cmd and cmd[cmd.index("--v5-distill-langs") + 1] == "ug"
     assert plan["env"]["V5_BPE_DROPOUT"] == "0.1"
 
+
+def test_drop_conflicting_duplicate_audio_keeps_true_sentence_label(tmp_path):
+    from build_v2_data import drop_conflicting_duplicate_audio
+
+    def rec(name, item_id, text, audio):
+        p = tmp_path / name
+        p.write_bytes(audio)
+        return {"item_id": item_id, "speaker": name[:3], "text": text, "src": p, "is_sent": "-S-" in item_id}
+
+    good = rec("S01_s1", "UYZH-S-0001", "long sentence", b"A")
+    bad = rec("S04_w1", "UYZH-W-0001", "word", b"A")
+    w1, w2 = rec("S02_w2", "UYZH-W-0002", "x", b"B"), rec("S02_w3", "UYZH-W-0003", "y", b"B")
+    same1, same2 = rec("S03_s4", "UYZH-S-0004", "same", b"C"), rec("S03_w4", "UYZH-W-0004", "same", b"C")
+    kept, dropped = drop_conflicting_duplicate_audio([good, bad, w1, w2, same1, same2])
+    assert kept == [good, same1, same2]
+    assert dropped == 3

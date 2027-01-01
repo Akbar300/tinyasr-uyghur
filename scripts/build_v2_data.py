@@ -15,6 +15,7 @@ import argparse
 import csv
 import gc
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -236,6 +237,27 @@ def _apply_gain_db(wav: np.ndarray, db: float) -> np.ndarray:
     return out.astype(np.float32)
 
 
+def drop_conflicting_duplicate_audio(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Drop clips whose byte-identical audio also appears under a different transcript.
+
+    UyZh-FolkSpeech ships 953 ``S04`` word files that are copies of ``S01`` *sentence* recordings
+    (``missing_file;used_alt_ref`` in its manifest). Training v2.0 on them taught it to skip clauses.
+    In a conflicting group the single ``-S-`` (sentence) label is the true one; if there is not exactly
+    one sentence label, no label can be trusted and the whole group is dropped.
+    """
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in records:
+        groups[hashlib.sha256(Path(r["src"]).read_bytes()).hexdigest()].append(r)
+    drop: set[int] = set()
+    for grp in groups.values():
+        if len({r["text"] for r in grp}) < 2:
+            continue
+        sents = [r for r in grp if "-S-" in r["item_id"]]
+        keep = id(sents[0]) if len(sents) == 1 else None
+        drop.update(id(r) for r in grp if id(r) != keep)
+    return [r for r in records if id(r) not in drop], len(drop)
+
+
 def stage1_folkspeech(raw_dir: Path, audio_dir: Path, manifest_dir: Path) -> tuple[Path, Path, Path]:
     """Download mustafakali/UyZh-FolkSpeech (CC-BY-4.0) and build ID-disjoint train/test manifests."""
     folk_test = manifest_dir / "folk_test_400.jsonl.gz"
@@ -392,6 +414,10 @@ def stage1_folkspeech(raw_dir: Path, audio_dir: Path, manifest_dir: Path) -> tup
     rng = random.Random(202602)
     rng.shuffle(sent_ids)
     test_ids = set(sent_ids[:100])
+
+    # After the ID split, so the held-out item IDs stay the same as in v2.0
+    records, n_conflict = drop_conflicting_duplicate_audio(records)
+    print(f"  Dropped {n_conflict} clips whose audio duplicates another clip with a different transcript", flush=True)
 
     test_cuts: list[dict[str, Any]] = []
     train_sent_cuts: list[dict[str, Any]] = []

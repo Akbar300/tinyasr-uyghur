@@ -1294,6 +1294,12 @@ def main() -> int:
     # Ensure FolkSpeech manifests are present
     folk_train, folk_sent_punct, folk_test = stage1_folkspeech(args.raw_dir, args.audio_dir, args.manifest_dir)
 
+    # Verified CV28 extras prepared for v2.0. v2.1 starts from v1.1, which never saw them, and stage 2
+    # below excludes them from its own overflow mining, so they must be in the mix explicitly.
+    cv28_v20_extra = args.manifest_dir / "cv28_other_and_conv.jsonl.gz"
+    if not cv28_v20_extra.exists():
+        raise FileNotFoundError(f"{cv28_v20_extra} missing; run scripts/build_v2_data.py first")
+
     # Stage 1: THUYG-20 SRE triple-teacher pseudo-labeling
     v20_model = args.v20_model
     if not v20_model.exists():
@@ -1324,6 +1330,7 @@ def main() -> int:
     aug_sources = [
         args.manifest_dir / "cv28_train.jsonl.gz",
         folk_train,
+        cv28_v20_extra,
         cv28_overflow_all,
         sre_all,
     ]
@@ -1344,6 +1351,7 @@ def main() -> int:
             (args.manifest_dir / "thuyg20_train.jsonl.gz", 0.02),
             (sre_all, 0.10),
             (cv28_overflow_all, 0.18),
+            (cv28_v20_extra, 0.10),
             (folk_train, 0.10),
             (aug_all, 0.30),
         ],
@@ -1365,6 +1373,7 @@ def main() -> int:
         args.audio_dir / "folkspeech_16k",
         args.audio_dir / "thuyg20_sre_16k",
         args.audio_dir / "cv28_v21_16k",
+        args.audio_dir / "cv28_extra_16k",
         args.audio_dir / "cv28_cal_n25_300",
         args.audio_dir / "cv28_cal_n35_300",
         Path("/content/v21_aug_wavs"),
@@ -1374,6 +1383,7 @@ def main() -> int:
         folk_train,
         folk_sent_punct,
         folk_test,
+        cv28_v20_extra,
         sre_all,
         sre_punct,
         cv28_overflow_all,
