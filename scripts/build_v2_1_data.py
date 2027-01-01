@@ -1333,12 +1333,20 @@ def stage3_calibrated_aug_and_eval(
     return aug_all, aug_punct, cal_n25, cal_n35, noise_v21_dir
 
 
-def _write_normalized_mix(path: Path, weighted_manifests: list[tuple[Path, float]]) -> Path:
-    """Write a mix JSON containing only non-empty manifests with weights normalized to 1.0."""
+MIN_MIX_CUTS = 200  # the sampler repeats each source forever, so a 4-clip source at 8% is pure memorisation
+
+
+def _write_normalized_mix(
+    path: Path, weighted_manifests: list[tuple[Path, float]], *, min_cuts: int = MIN_MIX_CUTS
+) -> Path:
+    """Write a mix JSON from manifests with at least ``min_cuts`` cuts, weights normalized to 1.0."""
     active: list[tuple[str, float]] = []
     for mp, w in weighted_manifests:
-        if mp.exists() and w > 0.0 and len(_read_jsonl_gz(mp)) > 0:
+        n = len(_read_jsonl_gz(mp)) if mp.exists() else 0
+        if w > 0.0 and n >= min_cuts:
             active.append((str(mp), float(w)))
+        else:
+            print(f"  [mix] {path.name}: leaving out {mp.name} ({n} cuts)", flush=True)
     if not active:
         raise RuntimeError(f"No non-empty manifests available to write {path}")
     tot = sum(w for _, w in active)
