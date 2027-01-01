@@ -7,7 +7,7 @@ Stages (all idempotent, resumable, and persisted to MyDrive/tinyasr-uyghur/data/
      - Exclude any speaker overlapping thuyg20_dev / thuyg20_test
      - Triple-teacher pseudo-labeling:
          T1: UyCode/whisper-large-v3-turbo-uyghur (ct2/fp16, language="uz")
-         T2: ElgekAI/OmniASR-CTC-300M-Uyghur-UAS (Apache-2.0, orthogonal CTC)
+         T2: ElgekAI/W2V-BERT-2.0-Uyghur-UAS (MIT, orthogonal CTC)
          T3: tinyasr v2.0 FFI (causal TDT transducer, beam=4)
      - Keep only clips with pairwise CER <= 5% and passing validate_uey_transcript
   2. Untapped speaker-disjoint CV 28.0 rare-BPE validated.tsv overflow
@@ -580,7 +580,64 @@ def persist_v2_1_cache(
 # ---------------------------------------------------------------------------
 
 
+def _require_working_teacher(name: str, hyps: list[str], *, max_empty_frac: float = 0.5) -> None:
+    """Abort when a teacher returns mostly blanks: that is a broken install, not hard audio."""
+    empty = sum(not h.strip() for h in hyps)
+    print(f"  [{name}] {len(hyps) - empty}/{len(hyps)} non-empty hypotheses", flush=True)
+    if len(hyps) >= 20 and empty > max_empty_frac * len(hyps):
+        raise RuntimeError(f"{name} returned {empty}/{len(hyps)} empty hypotheses; refusing to build pseudo-labels")
+
+
+def _load_mono_16k(wav_path: Path) -> np.ndarray:
+    x, sr = sf.read(str(wav_path), dtype="float32")
+    if sr != 16000:
+        raise ValueError(f"{wav_path}: expected 16 kHz, got {sr}")
+    return x.mean(axis=1) if x.ndim > 1 else x
+
+
 def _run_whisper_teacher(
+    wav_paths: list[Path],
+    raw_dir: Path,
+) -> list[tuple[str, float, float, float]]:
+    """Teacher 1 in its own process.
+
+    CTranslate2 needs the CUDA 12 cuBLAS/cuDNN, while Colab's PyTorch uses CUDA 13. The CUDA 12 libraries
+    go to a private directory that only the child process sees, so the training environment is unchanged.
+    """
+    if not wav_paths:
+        return []
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "faster-whisper", "huggingface_hub"], check=True)
+    cu12 = raw_dir / "cuda12_libs"
+    if not (cu12 / "nvidia/cublas/lib/libcublas.so.12").exists():
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "-q", "--no-deps", "--target", str(cu12),
+             "nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10"],
+            check=True,
+        )
+    job = raw_dir / "whisper_job.json"
+    out = raw_dir / "whisper_out.json"
+    out.unlink(missing_ok=True)
+    job.write_text(json.dumps([str(p) for p in wav_paths]), encoding="utf-8")
+    env = dict(os.environ)
+    env["LD_LIBRARY_PATH"] = ":".join(
+        [str(cu12 / "nvidia/cublas/lib"), str(cu12 / "nvidia/cudnn/lib"), env.get("LD_LIBRARY_PATH", "")]
+    ).rstrip(":")
+    code = (
+        "import json, sys; from pathlib import Path; "
+        f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); "
+        "import build_v2_1_data as b; "
+        "job, out, raw = map(Path, sys.argv[1:4]); "
+        "h = b._whisper_worker([Path(p) for p in json.loads(job.read_text())], raw); "
+        "out.write_text(json.dumps(h, ensure_ascii=False))"
+    )
+    subprocess.run([sys.executable, "-c", code, str(job), str(out), str(raw_dir)], check=True, env=env)
+    hyps = [tuple(h) for h in json.loads(out.read_text(encoding="utf-8"))]
+    if len(hyps) != len(wav_paths):
+        raise RuntimeError(f"Whisper returned {len(hyps)} results for {len(wav_paths)} clips")
+    return hyps
+
+
+def _whisper_worker(
     wav_paths: list[Path],
     raw_dir: Path,
 ) -> list[tuple[str, float, float, float]]:
@@ -588,7 +645,6 @@ def _run_whisper_teacher(
     if not wav_paths:
         return []
     print(f"  [Teacher 1] Whisper-v3-turbo-uyghur (CT2 FP16) on {len(wav_paths)} clips...", flush=True)
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "faster-whisper", "huggingface_hub"], check=True)
     from faster_whisper import WhisperModel
     from huggingface_hub import snapshot_download
 
@@ -604,8 +660,9 @@ def _run_whisper_teacher(
     t0 = time.time()
     for idx, wp in enumerate(wav_paths):
         try:
+            # Pass samples, not a path: faster-whisper's own decoder breaks on newer PyAV (metadata_errors)
             segs, _info = wmodel.transcribe(
-                str(wp),
+                _load_mono_16k(wp),
                 language="uz",
                 beam_size=3,
                 condition_on_previous_text=False,
@@ -617,7 +674,9 @@ def _run_whisper_teacher(
             no_sp = float(np.max([s.no_speech_prob for s in segs])) if segs else 1.0
             comp = float(np.max([s.compression_ratio for s in segs])) if segs else 9.0
             hyps.append((txt, avg_lp, no_sp, comp))
-        except Exception:
+        except Exception as exc:
+            if not any(h[0] for h in hyps) and len(hyps) < 3:
+                print(f"    Whisper failed on {wp.name}: {exc!r}", flush=True)
             hyps.append(("", -5.0, 1.0, 9.0))
         if (idx + 1) % 1000 == 0:
             print(f"    Whisper {idx + 1}/{len(wav_paths)} ({time.time() - t0:.0f}s)...", flush=True)
@@ -628,57 +687,47 @@ def _run_whisper_teacher(
         torch.cuda.empty_cache()
     except Exception:
         pass
+    _require_working_teacher("Teacher 1 Whisper", [h[0] for h in hyps])
     return hyps
 
 
-def _run_omniasr_ctc_teacher(wav_paths: list[Path]) -> list[str]:
-    """Teacher 2: ElgekAI/OmniASR-CTC-300M-Uyghur-UAS (Apache-2.0, orthogonal frame-sync CTC)."""
+def _run_ctc_teacher(wav_paths: list[Path]) -> list[str]:
+    """Teacher 2: ElgekAI/W2V-BERT-2.0-Uyghur-UAS (MIT, orthogonal frame-sync CTC).
+
+    Replaces ElgekAI/OmniASR-CTC-300M-Uyghur-UAS, which ships a raw fairseq2 checkpoint that
+    transformers cannot load. Greedy CER 5.1% on cv28_test and 4.5% on thuyg20_test (96 clips each).
+    """
     if not wav_paths:
         return []
-    print(f"  [Teacher 2] ElgekAI/OmniASR-CTC-300M-Uyghur-UAS (CTC) on {len(wav_paths)} clips...", flush=True)
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "transformers", "huggingface_hub"], check=True)
+    repo_id = "ElgekAI/W2V-BERT-2.0-Uyghur-UAS"
+    print(f"  [Teacher 2] {repo_id} (CTC) on {len(wav_paths)} clips...", flush=True)
     import torch
     from transformers import AutoModelForCTC, AutoProcessor
 
-    repo_id = "ElgekAI/OmniASR-CTC-300M-Uyghur-UAS"
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     processor = AutoProcessor.from_pretrained(repo_id)
-    model = AutoModelForCTC.from_pretrained(repo_id, torch_dtype=dtype).to(device)
-    model.eval()
+    model = AutoModelForCTC.from_pretrained(repo_id, dtype=dtype).to(device).eval()
 
     hyps: list[str] = []
     t0 = time.time()
     batch_size = 8 if device == "cuda" else 2
     for st in range(0, len(wav_paths), batch_size):
-        batch_paths = wav_paths[st : st + batch_size]
-        arrays: list[np.ndarray] = []
-        for wp in batch_paths:
-            try:
-                x, sr = sf.read(str(wp), dtype="float32")
-                if x.ndim > 1:
-                    x = x.mean(axis=1)
-                arrays.append(x)
-            except Exception:
-                arrays.append(np.zeros(1600, dtype=np.float32))
-        try:
-            inputs = processor(arrays, sampling_rate=16000, return_tensors="pt", padding=True)
-            inputs = {k: v.to(device=device, dtype=dtype if v.is_floating_point() else v.dtype) for k, v in inputs.items()}
-            with torch.inference_mode():
-                logits = model(**inputs).logits
-            pred_ids = torch.argmax(logits, dim=-1)
-            decoded = processor.batch_decode(pred_ids)
-            for d in decoded:
-                hyps.append(normalize_uey(d.strip(), repair_initial_hamza=True, normalize_quotes=True))
-        except Exception:
-            hyps.extend([""] * len(batch_paths))
-        if (st + len(batch_paths)) % 1000 < batch_size:
-            print(f"    OmniASR-CTC {st + len(batch_paths)}/{len(wav_paths)} ({time.time() - t0:.0f}s)...", flush=True)
+        arrays = [_load_mono_16k(wp) for wp in wav_paths[st : st + batch_size]]
+        inputs = processor(arrays, sampling_rate=16000, return_tensors="pt", padding=True)
+        inputs = {k: v.to(device=device, dtype=dtype if v.is_floating_point() else v.dtype) for k, v in inputs.items()}
+        with torch.inference_mode():
+            pred_ids = model(**inputs).logits.argmax(dim=-1)
+        for d in processor.batch_decode(pred_ids):
+            hyps.append(normalize_uey(d.strip(), repair_initial_hamza=True, normalize_quotes=True))
+        if len(hyps) % 1000 < batch_size:
+            print(f"    CTC {len(hyps)}/{len(wav_paths)} ({time.time() - t0:.0f}s)...", flush=True)
 
     del model, processor
     gc.collect()
     if device == "cuda":
         torch.cuda.empty_cache()
+    _require_working_teacher("Teacher 2 CTC", hyps)
     return hyps
 
 
@@ -699,7 +748,7 @@ def _run_tinyasr_ffi_teacher(
     from tinyasr_ffi import TinyAsrFFI
 
     hyps: list[str] = []
-    threads = min(4, os.cpu_count() or 2)
+    threads = min(8, os.cpu_count() or 2)
     t0 = time.time()
     with TinyAsrFFI(libtinyasr, model_tzf, vad_onnx, threads=threads) as ffi:
         for idx, wp in enumerate(wav_paths):
@@ -710,6 +759,7 @@ def _run_tinyasr_ffi_teacher(
                 hyps.append("")
             if (idx + 1) % 1000 == 0:
                 print(f"    TinyASR FFI {idx + 1}/{len(wav_paths)} ({time.time() - t0:.0f}s)...", flush=True)
+    _require_working_teacher("Teacher 3 TinyASR", hyps)
     return hyps
 
 
@@ -782,7 +832,7 @@ def stage1_thuyg20_sre_triple_teacher(
     wav_list = [c[2] for c in candidates]
 
     t1_hyps = _run_whisper_teacher(wav_list, raw_dir)
-    t2_hyps = _run_omniasr_ctc_teacher(wav_list)
+    t2_hyps = _run_ctc_teacher(wav_list)
     t3_hyps = _run_tinyasr_ffi_teacher(wav_list, v20_model, libtinyasr, vad_onnx)
 
     accepted_cuts: list[dict[str, Any]] = []
@@ -1006,14 +1056,30 @@ def stage2_cv28_rare_overflow_and_other(
     if other_ready:
         other_wavs = [wp for _r, wp, _d in other_ready]
         t1_hyps = _run_whisper_teacher(other_wavs, raw_dir)
-        t2_hyps = _run_omniasr_ctc_teacher(other_wavs)
-        t3_hyps = _run_tinyasr_ffi_teacher(other_wavs, v20_model, libtinyasr, vad_onnx)
+        t2_hyps = _run_ctc_teacher(other_wavs)
+
+        def _confirms_prompt(ref: str, hyp: str) -> bool:
+            return bool(hyp) and compute_cer_wer([ref], [hyp], strip_punct=True)["cer"] <= max_cer
+
+        # Teacher 3 is slow (CPU) and only needed where T1 and T2 do not both confirm the human prompt
+        prompt_ok = [
+            _confirms_prompt(r["sentence"], w[0]) and _confirms_prompt(r["sentence"], o)
+            for (r, _wp, _d), w, o in zip(other_ready, t1_hyps, t2_hyps)
+        ]
+        # ...and where T1 and T2 agree with each other (consensus requires it anyway)
+        need_t3 = [
+            i for i, ok in enumerate(prompt_ok)
+            if not ok and t1_hyps[i][0] and _confirms_prompt(t1_hyps[i][0], t2_hyps[i])
+        ]
+        t3_hyps = [""] * len(other_wavs)
+        for i, h in zip(need_t3, _run_tinyasr_ffi_teacher([other_wavs[i] for i in need_t3], v20_model, libtinyasr, vad_onnx)):
+            t3_hyps[i] = h
 
         other_ok = 0
-        for (r, wp, dur), (w_txt, avg_lp, no_sp, comp), o_txt, v_txt in zip(other_ready, t1_hyps, t2_hyps, t3_hyps):
-            cer_w_ref = compute_cer_wer([r["sentence"]], [w_txt], strip_punct=True)["cer"] if w_txt else 1.0
-            cer_o_ref = compute_cer_wer([r["sentence"]], [o_txt], strip_punct=True)["cer"] if o_txt else 1.0
-            if cer_w_ref <= max_cer and cer_o_ref <= max_cer:
+        for (r, wp, dur), (w_txt, avg_lp, no_sp, comp), o_txt, v_txt, confirmed in zip(
+            other_ready, t1_hyps, t2_hyps, t3_hyps, prompt_ok
+        ):
+            if confirmed:
                 cut = _make_lhotse_cut(f"cv28-oth21-{Path(r['path']).stem}", wp, dur, r["sentence"], speaker=r["client_id"])
                 verified_cuts.append(cut)
                 if any(p in r["sentence"] for p in (".", "،", "؟", "!")):

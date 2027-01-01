@@ -362,3 +362,12 @@ def test_drop_conflicting_duplicate_audio_keeps_true_sentence_label(tmp_path):
     kept, dropped = drop_conflicting_duplicate_audio([good, bad, w1, w2, same1, same2])
     assert kept == [good, same1, same2]
     assert dropped == 3
+
+
+def test_require_working_teacher_rejects_mostly_blank_output():
+    import pytest
+    from build_v2_1_data import _require_working_teacher
+
+    _require_working_teacher("ok", ["a"] * 15 + [""] * 10)
+    with pytest.raises(RuntimeError):
+        _require_working_teacher("broken", [""] * 25)
