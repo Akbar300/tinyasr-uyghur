@@ -18,7 +18,7 @@ REMOTE_LOG="${REMOTE_LOG:-/content/v2_1_pipeline.log}"
 LOCAL_LOG="${LOCAL_LOG:-./tinyasr_watch.log}"
 DONE_FILE="${DONE_FILE:-export/ALL_DONE_V2_1.ok}"
 AUTO_STOP="${AUTO_STOP:-1}"                    # Set AUTO_STOP=0 to keep warm L4 alive after finish
-PROC_PATTERN="${PROC_PATTERN:-launch_v2_2\.py|build_v2_2_data\.py|compare_models\.py|data_gate\.py|v2_1_pipeline_bg\.py|build_v2_1_data\.py|launch_v2_1\.py|v2_0_pipeline_bg\.py|build_v2_data\.py|zapformer_v10/train\.py|colab_train_runner|checkpoint\.py|export_ug_tzf|eval_asr}"
+PROC_PATTERN="${PROC_PATTERN:-label_podcasts\.py|launch_podcast_ab\.py|launch_conv_ab\.py|setup_colab_(label|train)\.sh|launch_v2_2\.py|build_v2_2_data\.py|compare_models\.py|data_gate\.py|v2_1_pipeline_bg\.py|build_v2_1_data\.py|launch_v2_1\.py|v2_0_pipeline_bg\.py|build_v2_data\.py|zapformer_v10/train\.py|colab_train_runner|checkpoint\.py|export_ug_tzf|eval_asr}"
 
 log() {
   local line="[$(date '+%Y-%m-%d %H:%M:%S')] $*"
