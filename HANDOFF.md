@@ -1,9 +1,9 @@
-# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 04:25 EST`)
+# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 10:35 EST`)
 
 > **This section supersedes everything below it where they disagree.** Also read `.agents/skills/tinyasr-data-gate/SKILL.md`.
 
 ## 0. Status
-- **v2.2 is live and the default** on `anatil.app/asr-test.html` (anatil-studio `116c1c0`); v2.1, v1.1, v2.0 and v1.0 stay selectable.
+- **v2.2c (v2.2 + conversations 1 and 3) is the default** on `anatil.app/asr-test.html`; v2.2, v2.1, v1.1, v2.0 and v1.0 stay selectable.
   Tested on the live page in Chrome with files and a simulated microphone. Not yet tested by a person speaking.
 - All models were scored on the same clips by `scripts/compare_models.py` (stripped CER %, Drive `export/compare/compare.json`):
 
@@ -20,19 +20,20 @@
 
 - **dict_words caveat:** train and test words are different, but all seem to come from the same one speaker. Other voices may gain less.
 
-## 0.1 Conversation A/B: done, it helps (`v2.2c`, not published)
+## 0.1 Conversation A/B: done, it helps (`v2.2c`, published)
 - `scripts/launch_conv_ab.py` repeated v2.2's QAT stage with conversations 1 and 3 (424 clips, 48.7 min) at 6% of the mix.
 - Held-out conversations 2 and 4 (163 clips): CER 25.6% -> 22.1%, 95% interval of the change -4.4 to -2.6 points; WER 55.0% -> 49.2%.
   No regressions on the other 7 suites; ambient check passed.
 - **The `conversation` figure for v2.2c in `compare.json` (8.95%) includes its training clips. Do not quote it.**
-- Model: Drive `export/v2.2c/ug_v2.2c.tzf.gz`, sha1 `a845c2ffabf8079a51a053287793ab78536b6ffd`. Publish only after the user confirms the speakers
-  are OK with a public model: the transcripts say "Creators allow academic use".
+- Model: Drive `export/v2.2c/ug_v2.2c.tzf.gz`, sha1 `a845c2ffabf8079a51a053287793ab78536b6ffd`. 
+  The user confirmed on 2027-01-01 that the speakers are OK with a public model. R2: `asr/ug-v2.2c.tzf.gz`, sha256 `84265c6f...e4fba7c6`.
 
 ## 0.2 Next: podcast labelling trial (v2.3 candidate)
-- Audio: Drive `raw/podcasts/` (24 UyCast, 2 UYUL files). **Not for training until the user confirms the owners' permission.**
+- Audio: Drive `raw/podcasts/` (24 UyCast, 2 UYUL files). The user confirmed on 2027-01-01 that the owners agreed to training a public model. Not labelled or trained on yet.
 - Plan: several models label the audio; keep clips where they agree, with the threshold set on conversations 1 and 3 using v2.2 (not a model
   trained on them); data gate; the user checks about 20 clips; then an A/B like the one above.
-- Check the licence of the UyCode Whisper teacher before using its labels.
+- Both teachers are MIT on their model cards: UyCode/whisper-large-v3-turbo-uyghur and ElgekAI/W2V-BERT-2.0-Uyghur-UAS.
+- The L4 session has ended. A new one needs the user to approve Drive access in the browser (`colab drivemount`).
 
 ## 0.3 Traps found tonight
 - **GPU memory:** one long clip pads its whole batch (17 clips padded to 26.7 s = 454 s, over `MAX_DUR=320`). `v5-max-dur` is now 18.
