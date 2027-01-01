@@ -29,7 +29,10 @@
   The user confirmed on 2027-01-01 that the speakers are OK with a public model. R2: `asr/ug-v2.2c.tzf.gz`, sha256 `84265c6f...e4fba7c6`.
 
 ## 0.2 Next: podcast labelling trial (v2.3 candidate)
-- Audio: Drive `raw/podcasts/` (24 UyCast, 2 UYUL files). The user confirmed on 2027-01-01 that the owners agreed to training a public model. Not labelled or trained on yet.
+- Audio: Drive `raw/podcasts/` (24 UyCast, 2 UYUL files). The user confirmed on 2027-01-01 that the owners agreed to training a public model. Labelled, not trained on yet.
+- Labels (`scripts/label_podcasts.py`, output in Drive `data/podcast_v1/`): 1,057 of 4,407 clips kept (3.10 of 13.4 h). Rule: v2.2 and UyCode Whisper differ by at most 5%, v2.2's text is the label. Estimated label error 4.2%, from only 73 calibration clips.
+- Spot check of 20 clips: "mostly all good", relayed through another session, no per-clip answers, so there is no `rejected.json`.
+- Next run on a fresh L4: `scripts/setup_colab_label.sh`, then `scripts/setup_colab_train.sh` (unpacks data, restores the test lists from Drive `data/test_lists/`, uses the decoder pinned to dkaraush/tinyasr `c2e03f2`), then `python3 scripts/launch_podcast_ab.py`. Publish v2.3p only if it beats v2.2c on conversations 2+4 with no regressions.
 - Plan: several models label the audio; keep clips where they agree, with the threshold set on conversations 1 and 3 using v2.2 (not a model
   trained on them); data gate; the user checks about 20 clips; then an A/B like the one above.
 - Both teachers are MIT on their model cards: UyCode/whisper-large-v3-turbo-uyghur and ElgekAI/W2V-BERT-2.0-Uyghur-UAS.
