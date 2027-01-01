@@ -10,7 +10,7 @@
 - **Main repo:** `/Users/akbar/Desktop/tinyasr-uyghur` → `https://github.com/Akbar300/tinyasr-uyghur` (`main`, `cbcf3ab` + this `HANDOFF.md`).
   - Local tests: `.venv/bin/pytest -q` → **`108 passed`** (`0` failures).
   - Hard rule (`AGENTS.md`): **NEVER** download `.safetensors`, `.tzf.gz`, `.pt`, or raw audio archives locally on this Intel Mac (`x86_64`, no Homebrew).
-- **Web demo repo:** `/Users/akbar/Desktop/anatil-studio` → `https://github.com/Akbar300/anatil-studio` (`main`, `5d66694`).
+- **Web demo repo:** `/Users/akbar/Desktop/anatil-studio` → `https://github.com/Akbar300/anatil-studio` (`main`, pulled to **`002933e`**, `asr-test.html` rebuilt through **`59fc5b8`** — do NOT overwrite `asr-test.html`, run `git pull` first and only add `v2.0` to its model list).
   - **Unlisted live demo:** **`https://anatil.app/asr-test.html`** (`<meta name="robots" content="noindex, nofollow">`, zero edits to `index.html`, `games.html`, `build/`, `content/`, or `src/`).
   - Features live right now: `v1.1` & `v1.0` model selector, IndexedDB local model caching, live voice visualizer, Mic Boost (AGC + NS), default Beam 4, editable ContextGraph hotwords + Ana Til Vocabulary Preset, optional Smart Numbers/ITN toggle, `COOP: same-origin` + `COEP: credentialless` scoped strictly to `/asr-test.html` in `vercel.json` (ready for `tinyasr-mt*.wasm` with automatic ST fallback).
   - **R2 assets (`r2:anatil-assets/asr/` → `https://media.anatil.app/asr/`):**
