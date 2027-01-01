@@ -65,6 +65,7 @@ def split_dictionary(entries: list[tuple[str, str]], n_test: int = N_DICT_TEST, 
     keys = sorted(by_word)
     test_keys = set(random.Random(seed).sample(keys, min(n_test, len(keys) // 10)))
     train = [e for k in keys if k not in test_keys for e in by_word[k]]
+    random.Random(seed).shuffle(train)  # the sampler reads from the top, so A-Z order would starve late letters
     return train, [by_word[k][0] for k in keys if k in test_keys]
 
 

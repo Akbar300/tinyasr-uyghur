@@ -30,7 +30,9 @@ DRIVE = Path("/content/drive/MyDrive/tinyasr-uyghur")
 EXP, EXPORT = DRIVE / "exp", DRIVE / "export"
 MAN = Path("/content/manifests")
 LOG = Path("/content/v2_2_pipeline.log")
-STEPS = (38700, 43700, 45200, 46400)  # A start, A end / B start, B end / QAT start, QAT end
+# A start, A end / B start, B end / QAT start, QAT end. The trainer saves at global multiples of --save-every,
+# so each end must be one (500, 250, 300) or the soup and the skip logic find no checkpoint.
+STEPS = (39000, 44000, 45500, 46800)
 
 
 def _alive(pattern: str) -> bool:
@@ -77,6 +79,17 @@ def main() -> int:
     if not wait_for(DRIVE / "data/v2_2/v2_2_prep_done.ok", "build_v2_2_data.py"):
         raise RuntimeError("v2.2 data was not built; see /content/v2_2_data.log")
     wait_for(EXPORT / "ALL_DONE_V2_1.ok", "v2_1_pipeline_bg.py")
+
+    # Gate 1 (duplicate audio, leaks) blocks; gate 2 only reports, because one-word clips exceed its CER rule
+    gate = ["python3", "scripts/data_gate.py", "--train", MAN / "dict_train.jsonl.gz", MAN / "cv28_v22_new.jsonl.gz",
+            "--test", MAN / "cv28_dev.jsonl.gz", MAN / "cv28_test.jsonl.gz", MAN / "folk_test_400.jsonl.gz", MAN / "dict_test_500.jsonl.gz"]
+    if not Path("/content/v2_2_gate1.ok").exists():
+        _run_cmd([*gate, "--out-json", DRIVE / "data/v2_2/gate1.json"], cwd=str(REPO))
+        Path("/content/v2_2_gate1.ok").write_text("ok\n")
+        from compare_models import LIB, VAD
+
+        subprocess.call([str(c) for c in [*gate, "--model-tzf", EXPORT / "v1.1/ug_v1.1.tzf.gz", "--libtinyasr", LIB, "--vad-onnx", VAD,
+                                          "--per-group", 100, "--threads", 8, "--out-json", DRIVE / "data/v2_2/gate2_report.json"]], cwd=str(REPO))
 
     choice = Path("/content/v2_2_start.txt")
     if not choice.exists():

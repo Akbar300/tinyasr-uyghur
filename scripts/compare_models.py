@@ -3,7 +3,7 @@
 
   python3 scripts/compare_models.py --models v1.1 v2.0 v2.1 --out /path/compare.json
 
-Results are cached per model in the output JSON. Conversation clips are test-only: never train on them.
+Transcripts and scores are cached per model beside the output JSON; delete both after a re-export. Conversation clips are test-only: never train on them.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import argparse
 import gzip
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -123,22 +124,33 @@ def score(pairs: list[tuple[str, str]]) -> dict:
     }
 
 
-def evaluate(tzf: Path, data: dict[str, list[dict]], workers: int) -> dict:
+def transcribe(tzf: Path, data: dict[str, list[dict]], workers: int) -> dict[str, str]:
     items = [(f"{s}|{r['id']}", r["wav"]) for s, rows in data.items() for r in rows]
     with ProcessPoolExecutor(workers) as ex:
-        hyp = dict(h for part in ex.map(decode, [(str(tzf), items[i::workers * 4]) for i in range(workers * 4)]) for h in part)
+        return dict(h for part in ex.map(decode, [(str(tzf), items[i::workers * 4]) for i in range(workers * 4)]) for h in part)
+
+
+def evaluate(hyp: dict[str, str], data: dict[str, list[dict]]) -> dict:
     res = {}
     for s, rows in data.items():
         pairs = [(r["spk"], clean(r["ref"], s), clean(hyp[f"{s}|{r['id']}"], s)) for r in rows]
         pairs = [p for p in pairs if p[1]]
         res[s] = score([(r, h) for _, r, h in pairs])
+        each = [compute_cer_wer([r], [h], strip_punct=True) for _, r, h in pairs]
+        res[s]["clips"] = [[int(m["char_edits"]), int(m["char_ref_total"])] for m in each]
         if s in ("folk", "conversation"):
             by = defaultdict(list)
             for sp, r, h in pairs:
                 by[sp].append((r, h))
             res[s]["speakers"] = {sp: score(v) for sp, v in sorted(by.items())}
-    res["_hyps"] = hyp
     return res
+
+
+def surely_worse(new: list, base: list, rounds: int = 1000) -> bool:
+    """Paired bootstrap over clips: in at least 97.5% of resamples the new model makes more character errors."""
+    diff = [n[0] - b[0] for n, b in zip(new, base, strict=True)]
+    rng = random.Random(0)
+    return sum(sum(rng.choices(diff, k=len(diff))) > 0 for _ in range(rounds)) >= 0.975 * rounds
 
 
 def regressions(new: dict, base: dict) -> list[str]:
@@ -148,7 +160,7 @@ def regressions(new: dict, base: dict) -> list[str]:
         if s.startswith("_"):
             continue
         n = new[s]
-        if n["cer"] > b["cer"] + max(0.003, 0.05 * b["cer"]):
+        if n["cer"] > b["cer"] + max(0.003, 0.05 * b["cer"]) and surely_worse(n["clips"], b["clips"]):
             out.append(f"{s}: CER {b['cer']:.4f} -> {n['cer']:.4f}")
         if n["empty"] > b["empty"] + max(2, 0.01 * b["n"]):
             out.append(f"{s}: empty {b['empty']} -> {n['empty']}")
@@ -165,12 +177,12 @@ def compare(models: list[str], out: Path, workers: int) -> dict:
     for m in models:
         if m not in res:
             data = data or suites()
-            r = evaluate(DRIVE / "export" / m / f"ug_{m}.tzf.gz", data, workers)
-            hyps = r.pop("_hyps")
-            out.parent.mkdir(parents=True, exist_ok=True)
-            (out.parent / f"hyps_{m}.json").write_text(json.dumps(hyps, ensure_ascii=False))
-            res[m] = r
-            out.write_text(json.dumps(res, indent=1, ensure_ascii=False))
+            hp = out.parent / f"hyps_{m}.json"
+            if not hp.exists():
+                hp.parent.mkdir(parents=True, exist_ok=True)
+                hp.write_text(json.dumps(transcribe(DRIVE / "export" / m / f"ug_{m}.tzf.gz", data, workers), ensure_ascii=False))
+            res[m] = evaluate(json.loads(hp.read_text()), data)
+            out.write_text(json.dumps(res, ensure_ascii=False))
         print(m, {s: (v["cer"], v["wer"], v["exact"], v["empty"]) for s, v in res[m].items()}, flush=True)
         print("   folk", {k: v["cer"] for k, v in res[m]["folk"]["speakers"].items()}, flush=True)
     return res
