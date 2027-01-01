@@ -19,7 +19,7 @@
     "lr-epochs": 1.0,
     "keep-last-k": 12,
     "average-period": 100,
-    "v5-max-dur": 30.5,
+    "v5-max-dur": 18.0,
     "v5-strip-ellipsis": 1,
     "lang-dec": 1,
     "lang-lr-scale": 2.0,
