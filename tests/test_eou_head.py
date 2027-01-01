@@ -46,3 +46,16 @@ def test_examples_are_labelled_by_where_they_stop():
 def test_threshold_never_goes_below_zero():
     assert H.threshold(np.array([-5.0] * 100), 0.03) == 0
     assert H.threshold(np.linspace(0, 1, 101), 0.03) > 0.96
+
+
+def test_patch_cap_wait_is_idempotent(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    sess = src / "session.rs"
+    sess.write_text("            } else if q == if head { 75 } else { 40 } {\n                self.end_sentence();\n")
+    H.patch_cap_wait(tmp_path)
+    out = sess.read_text()
+    assert H.CAP_WAIT_NEW in out
+    assert H.CAP_WAIT_OLD not in out
+    H.patch_cap_wait(tmp_path)
+    assert sess.read_text() == out

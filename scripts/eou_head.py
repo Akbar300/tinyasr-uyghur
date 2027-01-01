@@ -79,6 +79,22 @@ pub unsafe extern "C" fn tinyasr_head_features(m: *const Models, pcm: *const f32
 """
 
 
+CAP_WAIT_OLD = "} else if q == if head { 75 } else { 40 } {"
+CAP_WAIT_NEW = "} else if q == 40 {  // cap EOU fallback wait at 1.6 s (never slower than no-head)"
+
+
+def patch_cap_wait(src: Path) -> None:
+    """Cap live session EOU 'not done' fallback silence wait at 1.6 s (40 frames) instead of 3.0 s (75 frames)."""
+    f = src / "src" / "session.rs"
+    s = f.read_text()
+    if CAP_WAIT_NEW in s:
+        print("cap_wait already patched", f)
+        return
+    assert s.count(CAP_WAIT_OLD) == 1, ("session.rs", s.count(CAP_WAIT_OLD))
+    f.write_text(s.replace(CAP_WAIT_OLD, CAP_WAIT_NEW))
+    print("patched cap_wait in", f)
+
+
 def patch(src: Path) -> None:
     for name, old, new in (("model.rs", "\n    pub fn has_head(&self) -> bool {", RUST_MODEL),
                            ("ffi.rs", '#[unsafe(no_mangle)]\npub extern "C" fn tinyasr_version', None)):
@@ -349,6 +365,53 @@ def spread(fn, rows, workers, *args):
         return list(ex.map(fn, [(*args, rows[i::workers * 2]) for i in range(workers * 2)]))
 
 
+def live_summary(g: dict) -> dict:
+    waits = sorted(x[0] for x in g.values() if x[0] is not None)
+    p90 = waits[min(len(waits) - 1, int(0.9 * len(waits)))] if waits else None
+    return {
+        "clips": len(g),
+        "median_wait": statistics.median(waits) if waits else None,
+        "p90_wait": p90,
+        "under_0.8s": round(sum(x[0] is not None and x[0] < 0.8 for x in g.values()) / len(g), 3),
+        "over_2.0s": round(sum(x[0] is None or x[0] > 2.0 for x in g.values()) / len(g), 3),
+        "over_2.5s": round(sum(x[0] is None or x[0] > 2.5 for x in g.values()) / len(g), 3),
+        "sentences_per_clip": round(sum(x[1] for x in g.values()) / len(g), 3),
+    }
+
+
+def eval_live(base: Path, new: Path, workers: int) -> dict:
+    from compare_models import LIB, MAN, VAD, conversation_clips, read_manifest
+
+    test = [r for r in read_manifest(MAN / "cv28_test.jsonl.gz") if r["ref"].strip()[-1:] in ENDS]
+    random.Random(1).shuffle(test)
+    test = test[:300]
+    conv = [r for r in conversation_clips() if r["spk"].startswith(("conv2", "conv4"))]
+    rep = {}
+    for k, v in (("cv28_test", test), ("conversation_2_4", conv)):
+        v = [r for part in spread(word_ends, v, workers, LIB, str(base), VAD) for r in part]
+        got = {m: {i: x for part in spread(live, v, workers, LIB, str(p), VAD) for i, x in part.items()} for m, p in ((BASE, base), (NAME, new))}
+        rep[f"live_{k}"] = {m: live_summary(g) for m, g in got.items()}
+        print("  ", k, rep[f"live_{k}"], flush=True)
+    return rep
+
+
+def run_live_only(workers: int, out_path: Path | None) -> int:
+    from compare_models import DRIVE
+
+    base = DRIVE / f"export/{BASE}/ug_{BASE}.tzf.gz"
+    new = DRIVE / f"export/{NAME}/ug_{NAME}.tzf.gz"
+    assert base.exists(), f"missing {base}"
+    assert new.exists(), f"missing {new}"
+    print("[eou live] comparing", base.name, "vs", new.name, f"({workers} workers)", flush=True)
+    rep = eval_live(base, new, workers)
+    dest = out_path or (DRIVE / "export/compare/eou_head_cap16.json")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(rep, indent=2))
+    print("RESULT", json.dumps(rep), flush=True)
+    print("EOU LIVE COMPLETE", flush=True)
+    return 0
+
+
 def run(clips: int, workers: int) -> int:
     from compare_models import DRIVE, LIB, MAN, VAD, compare, conversation_clips, read_manifest, regressions
 
@@ -392,14 +455,7 @@ def run(clips: int, workers: int) -> int:
     new.write_bytes(gzip.compress(attach(gzip.decompress(base.read_bytes()), head), 9, mtime=0))
 
     print("[eou 4/4] live test, then the eight test sets", flush=True)
-    for k, v in (("cv28_test", test), ("conversation_2_4", conv)):
-        v = [r for part in spread(word_ends, v, workers, LIB, str(base), VAD) for r in part]
-        got = {m: {i: x for part in spread(live, v, workers, LIB, str(p), VAD) for i, x in part.items()} for m, p in ((BASE, base), (NAME, new))}
-        rep[f"live_{k}"] = {m: {"clips": len(g), "median_wait": statistics.median([x[0] for x in g.values() if x[0] is not None]),
-                                "under_0.8s": round(sum(x[0] is not None and x[0] < 0.8 for x in g.values()) / len(g), 3),
-                                "over_2.5s": round(sum(x[0] is None or x[0] > 2.5 for x in g.values()) / len(g), 3),
-                                "sentences_per_clip": round(sum(x[1] for x in g.values()) / len(g), 3)} for m, g in got.items()}
-        print("  ", k, rep[f"live_{k}"], flush=True)
+    rep.update(eval_live(base, new, workers))
     res = compare([BASE, NAME], DRIVE / "export/compare/compare.json", workers)
     rep["regressions"] = regressions(res[NAME], res[BASE])
     (DRIVE / "export/compare/eou_head.json").write_text(json.dumps(rep, indent=2))
@@ -410,14 +466,20 @@ def run(clips: int, workers: int) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("patch", "run"))
+    ap.add_argument("what", choices=("patch", "cap", "live", "run"))
     ap.add_argument("--src", type=Path, default=Path("/content/dkaraush-tinyasr"))
+    ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--clips", type=int, default=8000)
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     a = ap.parse_args()
     if a.what == "patch":
         patch(a.src)
         return 0
+    if a.what == "cap":
+        patch_cap_wait(a.src)
+        return 0
+    if a.what == "live":
+        return run_live_only(a.workers, a.out)
     return run(a.clips, a.workers)
 
 

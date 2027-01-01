@@ -1,0 +1,12 @@
+diff --git a/src/session.rs b/src/session.rs
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -593,7 +593,7 @@
+                 if end {
+                     self.end_sentence();
+                 }
+-            } else if q == if head { 75 } else { 40 } {
++            } else if q == 40 {  // cap EOU fallback wait at 1.6 s (never slower than no-head)
+                 self.end_sentence();
+             }
+             self.quiet = q - 1;
