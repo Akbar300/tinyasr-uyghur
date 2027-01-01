@@ -640,6 +640,8 @@ def _run_whisper_teacher(
 def _whisper_worker(
     wav_paths: list[Path],
     raw_dir: Path,
+    *,
+    batch_size: int = 16,
 ) -> list[tuple[str, float, float, float]]:
     """Teacher 1: UyCode/whisper-large-v3-turbo-uyghur (ct2/fp16, language='uz')."""
     if not wav_paths:
@@ -656,30 +658,42 @@ def _whisper_worker(
             local_dir=str(ct2_dir),
         )
     wmodel = WhisperModel(str(ct2_dir / "ct2/fp16"), device="cuda", compute_type="float16")
+    from faster_whisper.audio import pad_or_trim
+    from faster_whisper.tokenizer import Tokenizer
+    from faster_whisper.transcribe import get_compression_ratio, get_suppressed_tokens
+
+    # Every clip fits one 30 s window, so decode whole batches instead of one file at a time
+    tok = Tokenizer(wmodel.hf_tokenizer, True, task="transcribe", language="uz")
+    prompt = wmodel.get_prompt(tok, [], without_timestamps=True)
+    suppress = get_suppressed_tokens(tok, [-1])
     hyps: list[tuple[str, float, float, float]] = []
     t0 = time.time()
-    for idx, wp in enumerate(wav_paths):
-        try:
-            # Pass samples, not a path: faster-whisper's own decoder breaks on newer PyAV (metadata_errors)
-            segs, _info = wmodel.transcribe(
-                _load_mono_16k(wp),
-                language="uz",
-                beam_size=3,
-                condition_on_previous_text=False,
-                vad_filter=False,
-            )
-            segs = list(segs)
-            txt = normalize_uey(" ".join(s.text for s in segs).strip(), repair_initial_hamza=True, normalize_quotes=True)
-            avg_lp = float(np.mean([s.avg_logprob for s in segs])) if segs else -2.0
-            no_sp = float(np.max([s.no_speech_prob for s in segs])) if segs else 1.0
-            comp = float(np.max([s.compression_ratio for s in segs])) if segs else 9.0
-            hyps.append((txt, avg_lp, no_sp, comp))
-        except Exception as exc:
-            if not any(h[0] for h in hyps) and len(hyps) < 3:
-                print(f"    Whisper failed on {wp.name}: {exc!r}", flush=True)
-            hyps.append(("", -5.0, 1.0, 9.0))
-        if (idx + 1) % 1000 == 0:
-            print(f"    Whisper {idx + 1}/{len(wav_paths)} ({time.time() - t0:.0f}s)...", flush=True)
+    next_log = 1000
+    for st in range(0, len(wav_paths), batch_size):
+        feats = np.stack([
+            pad_or_trim(wmodel.feature_extractor(_load_mono_16k(wp))) for wp in wav_paths[st : st + batch_size]
+        ])
+        results = wmodel.model.generate(
+            wmodel.encode(feats),
+            [prompt] * len(feats),
+            beam_size=3,
+            max_length=wmodel.max_length,
+            suppress_blank=True,
+            suppress_tokens=suppress,
+            return_scores=True,
+            return_no_speech_prob=True,
+        )
+        for r in results:
+            ids = r.sequences_ids[0]
+            raw = tok.decode(ids).strip()
+            # same average as faster-whisper: total log-prob over tokens plus end-of-text
+            avg_lp = float(r.scores[0]) * len(ids) / (len(ids) + 1)
+            comp = float(get_compression_ratio(raw)) if raw else 9.0
+            txt = normalize_uey(raw, repair_initial_hamza=True, normalize_quotes=True)
+            hyps.append((txt, avg_lp if ids else -2.0, float(r.no_speech_prob), comp))
+        if len(hyps) >= next_log:
+            print(f"    Whisper {len(hyps)}/{len(wav_paths)} ({time.time() - t0:.0f}s)...", flush=True)
+            next_log += 1000
     del wmodel
     gc.collect()
     try:
