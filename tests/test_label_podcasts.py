@@ -32,3 +32,9 @@ def test_plausible():
     assert plausible("مەن بۈگۈن مەكتەپكە باردىم", 2.5)
     assert not plausible("مەن OK دېدىم ئۇنىڭغا", 2)
     assert not plausible("مەن بۈگۈن مەكتەپكە باردىم", 12)
+
+
+def test_spot_check_rejections_are_left_out():
+    from launch_podcast_ab import without
+
+    assert without([{"id": "a"}, {"id": "b"}], {"a"}) == [{"id": "b"}]
