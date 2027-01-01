@@ -7,6 +7,7 @@ command -v ffmpeg >/dev/null || { apt-get -qq update; apt-get -qq install -y ffm
 command -v cargo >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 L=/content/dkaraush-tinyasr
 [ -d "$L" ] || git clone --depth 1 https://github.com/dkaraush/tinyasr.git "$L"
-(cd "$L" && cargo rustc --release --features c-api -- --crate-type cdylib)
+sed -i 's/crate-type = \["rlib", "staticlib"\]/crate-type = ["rlib", "staticlib", "cdylib"]/' "$L/Cargo.toml"
+(cd "$L" && cargo build --release --features c-api)
 ls -l "$L/target/release/libtinyasr.so" "$L/models/silero_vad.onnx.gz"
 echo "LABEL SETUP DONE"
