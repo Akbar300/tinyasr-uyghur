@@ -37,4 +37,8 @@ breakdown showed it. VAD, beam, loudness and QAT were all ruled out.
 4. Restart from the last clean checkpoint, not the poisoned one. Use a clean model as pseudo-label teacher as well.
 5. If the new start never saw some good data the old one did, add that data back to the mix explicitly.
 
-Gates 2 and 3 are manual today; `launch_*.py` does not enforce them yet.
+## Run it
+`python3 scripts/data_gate.py --train <manifests> --test <manifests> --model-tzf <last good model> --libtinyasr ... --vad-onnx ...`
+runs Gates 1 and 2 and exits 2 when blocked. On v2.0's FolkSpeech data it blocks only the `S04` word groups (29/30 and 22/22 bad).
+Call it with `check=True` from every new `launch_*.py` between data prep and training. `launch_v2_1.py` was already running
+when this was written, so it does not call it. Gate 3 is still manual.
