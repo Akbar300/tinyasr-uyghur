@@ -1,4 +1,36 @@
-# `tinyasr-uyghur` — Current Status & Agent Handoff (`2026-12-31 15:38 EST`)
+# `tinyasr-uyghur` — Current Status & Agent Handoff (`2026-12-31 20:45 EST`)
+
+> **This section supersedes everything below it where they disagree.** Also read `.agents/skills/tinyasr-data-gate/SKILL.md`.
+
+## 0. Status tonight
+- **v2.0: done, not promoted.** Better than v1.1 on every set except folk, where it skips clauses (clean 378-clip folk set: 8.09% CER vs 4.35%).
+  Cause: FolkSpeech ships 953 `S04` word files that are copies of `S01` sentences with wrong labels. Not caused by attenuation, VAD, beam or QAT.
+  It is on `anatil.app/asr-test.html` as a labelled preview; **v1.1 is the default**.
+- **WASM:** all 4 `v21_ffi` builds are on R2 and in `export/wasm/`. MT is 2.7x faster than relaxed ST in Node on Colab.
+- **v2.1: relaunched 20:28 EST** (PID 624132, `/content/v2_1_pipeline.log`), in data prep at the time of writing. It starts from the **v1.1** soup with
+  v1.1 as teacher 3, drops the bad clips, and adds back the 12k `cv28_other_and_conv` clips. Labels are copied to
+  `data/v2_1_partial/` every 2 min; the full prep goes to `data/v2_1/` before training; checkpoints go to `exp/ug_zap_v21_*`.
+- **Watchdogs (local, zero tokens):** an `AUTO_STOP=0` watchdog pings every 8 min. `~/Library/Logs/tinyasr/arm_autostop.sh` starts the
+  `AUTO_STOP=1` one when training starts, or after about 30 min of the job being dead. See `~/Library/Logs/tinyasr/arm.log`.
+
+## 0.1 When `export/ALL_DONE_V2_1.ok` exists
+1. Compare `export/v2.1/eval_v2.1_*` with v1.1 and v2.0, **per folk speaker** and with D/S/I and empty hyps. v2.1's folk set has 378 clips, so
+   rescore the v1.1 and v2.0 hyps on those same IDs.
+2. Promote only if: folk `S01` CER is near v1.1's 2.67% (v2.0: 19.70%), no speaker is more than 3 points worse than v1.1, `cv28_test_300` CER <= 2.45% and
+   Punct F1 >= 88.5%, `thuyg20_noise_300` CER <= 19.5% (v2.0 reached 12.57%), and the 60 s ambient check emits 0 characters.
+3. Test the live page in a real browser with a microphone, not only with files, then put v2.1 first in `MODELS`.
+
+## 0.2 If v2.1 failed
+- Crash in prep: read the log copy in `data/v2_1_partial/`. Crash in training: rerun `scripts/launch_v2_1.py` on a new L4; it resumes from `exp/`.
+- Labelling needs CUDA 12 libraries, which the script installs in a private folder. Blank teacher output now aborts the run.
+
+## 0.3 Open items
+- `asr-test.html`: Mic Boost also enables `echoCancellation`, which probably removes sound played by the same computer (YouTube). Not changed yet.
+- Turn data gates 2 and 3 into code that blocks training before starting v3.0.
+
+---
+
+# Earlier handoff (`2026-12-31 15:38 EST`)
 
 > **For Claude Code / any fresh coding agent:** Read this file + [AGENTS.md](AGENTS.md) + [.agents/skills/tinyasr-colab-training/SKILL.md](.agents/skills/tinyasr-colab-training/SKILL.md) + [docs/ARCHITECTURE_V2_AND_BEYOND.md](docs/ARCHITECTURE_V2_AND_BEYOND.md). You have 100% of the verified project state here—zero guessing required.
 
