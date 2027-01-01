@@ -8,6 +8,7 @@ Compact, offline, streaming **Uyghur (`ug`, UEY / `ug-Arab`)** speech recognitio
 
 ## Documentation & Design Audits
 
+- [STATUS.md](STATUS.md) — The goal, what has been tried, what is next, in plain words. Start here.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — End-to-end architecture, Zapformer v10 (`c6`) specs, surgical `kk-ky` warm-start, two-stage training + INT4 QAT schedule, and `TZF7` format details.
 - [docs/uz_baseline_audit.md](docs/uz_baseline_audit.md) — Audit of upstream `uz` (`uz-Latn` / `uz-Cyrl`) checkpoint and rationale for selecting `kk-ky` as the Uyghur donor.
 - [docs/uz_tokenizer_report.md](docs/uz_tokenizer_report.md) — Tokenizer fertility & `<unk>` analysis establishing the 1,024-token `ug-Arab` SentencePiece BPE design.

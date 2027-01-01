@@ -1,4 +1,6 @@
-# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 10:35 EST`)
+# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 18:20 EST`)
+
+> Goal, history and decisions in plain words: [STATUS.md](STATUS.md). Update both when a run ends.
 
 > **This section supersedes everything below it where they disagree.** Also read `.agents/skills/tinyasr-data-gate/SKILL.md`.
 
@@ -28,15 +30,35 @@
 - Model: Drive `export/v2.2c/ug_v2.2c.tzf.gz`, sha1 `a845c2ffabf8079a51a053287793ab78536b6ffd`. 
   The user confirmed on 2027-01-01 that the speakers are OK with a public model. R2: `asr/ug-v2.2c.tzf.gz`, sha256 `84265c6f...e4fba7c6`.
 
-## 0.2 Next: podcast labelling trial (v2.3 candidate)
-- Audio: Drive `raw/podcasts/` (24 UyCast, 2 UYUL files). The user confirmed on 2027-01-01 that the owners agreed to training a public model. Labelled, not trained on yet.
+## 0.2 Podcast A/B: done, no clear gain (`v2.3p`, not published)
+- Result (`export/compare/podcast_ab.json`): held-out conversations 2 and 4 changed by -0.25 points, 95% interval -0.83 to +0.27.
+  Other suites level; `dict_words` 3.75% -> 4.01% (interval includes 0). Ambient check passed.
+- The logged regression (`conversation` 8.95% -> 9.78%) includes conversations 1 and 3, which both models trained on. Do not read it as real.
+- `scripts/launch_podcast_round2.py` (v2.3p relabels the left-out clips) is written and unit-tested but was not run, because round 1 did not help.
+- Timing on an L4: setup 24 min, training 20 min, comparison 5 min.
+
+### How the podcasts were labelled
+- Audio: Drive `raw/podcasts/` (24 UyCast, 2 UYUL files). The user confirmed on 2027-01-01 that the owners agreed to training a public model. Trained on once, in v2.3p (not published).
 - Labels (`scripts/label_podcasts.py`, output in Drive `data/podcast_v1/`): 1,057 of 4,407 clips kept (3.10 of 13.4 h). Rule: v2.2 and UyCode Whisper differ by at most 5%, v2.2's text is the label. Estimated label error 4.2%, from only 73 calibration clips.
 - Spot check of 20 clips: "mostly all good", relayed through another session, no per-clip answers, so there is no `rejected.json`.
-- Next run on a fresh L4: `scripts/setup_colab_label.sh`, then `scripts/setup_colab_train.sh` (unpacks data, restores the test lists from Drive `data/test_lists/`, uses the decoder pinned to dkaraush/tinyasr `c2e03f2`), then `python3 scripts/launch_podcast_ab.py`. Publish v2.3p only if it beats v2.2c on conversations 2+4 with no regressions.
+- To set up a fresh L4: `scripts/setup_colab_label.sh`, then `scripts/setup_colab_train.sh` (unpacks data, restores the test lists from Drive `data/test_lists/`, uses the decoder pinned to dkaraush/tinyasr `c2e03f2`), then `python3 scripts/launch_podcast_ab.py`. Publish v2.3p only if it beats v2.2c on conversations 2+4 with no regressions.
 - Plan: several models label the audio; keep clips where they agree, with the threshold set on conversations 1 and 3 using v2.2 (not a model
   trained on them); data gate; the user checks about 20 clips; then an A/B like the one above.
+- The setup scripts do not unpack the podcast audio: extract `data/podcast_v1/podcast_v1.tar` into `/content/audio_16k` first.
 - Both teachers are MIT on their model cards: UyCode/whisper-large-v3-turbo-uyghur and ElgekAI/W2V-BERT-2.0-Uyghur-UAS.
 - The L4 session has ended. A new one needs the user to approve Drive access in the browser (`colab drivemount`).
+
+## 0.25 End-of-turn head: done, mixed, not published (`v2.2e`, `scripts/eou_head.py`)
+- Median live wait: cv28_test 1.72 -> 0.60 s (81% under 0.8 s, 19% over 2.5 s); conversations 2 and 4 1.72 -> 3.08 s (28% under 0.8 s, 71% over 2.5 s).
+  Sentences per clip 1.04 -> 1.06 and 1.025 -> 1.031. No regressions on the eight suites. Model sha1 `39a59f47...adc`, Drive `export/v2.2e/`.
+- Trained on CV28 clips only. Likely fix, untested: lower the engine's 3 s wait on a no to 1.6 s (needs a new WASM build). Agreed with the user 2027-01-01, not started.
+  Clone the engine with `git clone --depth 1 --filter=blob:none --sparse`; a plain shallow clone passed 945 MB and did not finish.
+- The whole run took 48 min on an L4.
+- Without a head the engine ends a sentence after 1.6 s of silence; with one, after 0.48 s on a yes and 3 s on a no (not 0.28 s, as older plans say).
+- `patch` adds a C call that returns the head's exact inputs; `run` builds examples, trains, attaches the head to v2.2c's file without
+  touching its tensors, then measures the live wait and all suites. Result: Drive `export/compare/eou_head.json`.
+- Checked locally: the engine and PyTorch give the same probability to 5 decimals, and a head that always says yes cuts the measured wait from about 1.7 s to 0.6 s.
+- Publish only if the wait drops, sentences are not split more often, and there are no regressions.
 
 ## 0.3 Traps found tonight
 - **GPU memory:** one long clip pads its whole batch (17 clips padded to 26.7 s = 454 s, over `MAX_DUR=320`). `v5-max-dur` is now 18.
@@ -44,10 +66,10 @@
 - Stage end steps must be multiples of `--save-every`, or the soup finds too few checkpoints.
 - `pgrep -f name` inside a `colab exec` shell command matches that command itself; anchor the pattern.
 - Fake-microphone tests in Chrome need `--disable-features=AudioServiceSandbox`, or the page records silence.
+- One long `colab exec` blocks every later one. Start long work detached, with its output in a file.
 - Closing the Mac's lid or restarting it kills the local watchdog; the Colab job itself keeps running for a while.
 
 ## 0.4 Open items
-- FolkSpeech (CC BY 4.0) needs a public credit on the site.
 - `asr-test.html`: Mic Boost also enables `echoCancellation`, which probably removes sound played by the same computer.
 - Data gate 2 flags 23 of 100 dictionary training words, scored with v1.1, which is weak on single words. Re-run it with v2.2.
 

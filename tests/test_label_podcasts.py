@@ -38,3 +38,13 @@ def test_spot_check_rejections_are_left_out():
     from launch_podcast_ab import without
 
     assert without([{"id": "a"}, {"id": "b"}], {"a"}) == [{"id": "b"}]
+
+
+def test_round2_accepts_a_close_pair_or_three_that_roughly_agree():
+    from launch_podcast_round2 import accept
+
+    t = "مەن بۈگۈن مەكتەپكە باردىم"  # 25 letters and spaces
+    assert accept(t, t, "باشقا گەپ")
+    assert accept(t, t[:-2], t)  # two letters apart, and the third model agrees
+    assert not accept(t, t[:-2], "باشقا گەپ")
+    assert not accept("", "", "")
