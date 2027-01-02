@@ -1,4 +1,4 @@
-# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 18:20 EST`)
+# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 19:26 EST`)
 
 > Goal, history and decisions in plain words: [STATUS.md](STATUS.md). Update both when a run ends.
 
@@ -48,11 +48,13 @@
 - Both teachers are MIT on their model cards: UyCode/whisper-large-v3-turbo-uyghur and ElgekAI/W2V-BERT-2.0-Uyghur-UAS.
 - The L4 session has ended. A new one needs the user to approve Drive access in the browser (`colab drivemount`).
 
-## 0.25 End-of-turn head: done, mixed, not published (`v2.2e`, `scripts/eou_head.py`)
-- Median live wait: cv28_test 1.72 -> 0.60 s (81% under 0.8 s, 19% over 2.5 s); conversations 2 and 4 1.72 -> 3.08 s (28% under 0.8 s, 71% over 2.5 s).
-  Sentences per clip 1.04 -> 1.06 and 1.025 -> 1.031. No regressions on the eight suites. Model sha1 `39a59f47...adc`, Drive `export/v2.2e/`.
-- Trained on CV28 clips only. Likely fix, untested: lower the engine's 3 s wait on a no to 1.6 s (needs a new WASM build). Agreed with the user 2027-01-01, not started.
-  Clone the engine with `git clone --depth 1 --filter=blob:none --sparse`; a plain shallow clone passed 945 MB and did not finish.
+## 0.25 End-of-turn head: 1.6 s cap verified (`v2.2e`, `scripts/eou_head.py`)
+- Original 3 s fallback (`export/compare/eou_head.json`): cv28_test 1.72 -> 0.60 s (81% under 0.8 s, 19% over 2.5 s); conversations 2 and 4 1.72 -> 3.08 s (28% under 0.8 s, 71% over 2.5 s).
+- **1.6 s cap verified (`web/dkaraush_tinyasr_eou_cap16.patch`, Drive `export/compare/eou_head_cap16.json`):**
+  - `cv28_test` (300 clips): median **1.72 -> 0.60 s**, p90 **1.76 -> 1.72 s**, under 0.8 s **0.0% -> 81.0%**, over 2.5 s **0.3% -> 0.0%**, sentences/clip `1.04 -> 1.06`.
+  - `conversation_2_4` (163 clips): median **1.72 -> 1.68 s**, p90 **1.80 -> 1.80 s**, under 0.8 s **0.6% -> 27.6%**, over 2.5 s **8.0% -> 7.4%**, sentences/clip `1.025 -> 1.074`.
+  - No regressions on the eight offline suites (`compare.json`). Model sha1 `39a59f47...adc`, Drive `export/v2.2e/`.
+- All 4 WASM binaries (`tinyasr.wasm`, `tinyasr-relaxed.wasm`, `tinyasr-mt.wasm`, `tinyasr-mt-relaxed.wasm`) with `v21_ffi.patch` + `eou_cap16.patch` are built and saved to Drive `export/wasm_cap16/` (with `SHA256SUMS.txt`). `tinyasr-cpu` stopped cleanly.
 - The whole run took 48 min on an L4.
 - Without a head the engine ends a sentence after 1.6 s of silence; with one, after 0.48 s on a yes and 3 s on a no (not 0.28 s, as older plans say).
 - `patch` adds a C call that returns the head's exact inputs; `run` builds examples, trains, attaches the head to v2.2c's file without
