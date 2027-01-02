@@ -1,4 +1,4 @@
-# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 20:55 EST`)
+# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 22:14 EST`)
 
 > Goal, history and decisions in plain words: [STATUS.md](STATUS.md). Update both when a run ends.
 
@@ -73,7 +73,7 @@
 
 ## 0.4 Open items
 - `asr-test.html`: Mic Boost also enables `echoCancellation`, which probably removes sound played by the same computer.
-- Data gate 2 flags 23 of 100 dictionary training words, scored with v1.1, which is weak on single words. Re-run it with v2.2.
+- ~~Data gate 2 flags 23 of 100 dictionary training words, scored with v1.1, which is weak on single words. Re-run it with v2.2.~~ **Done (`Drive/data/v2_2/gate2_dict_v2_2.json`):** PASSED (`blocked: false`, 0 conflicts, 0 leaks) — `dict_train` **3/100** flagged, `dict_test_500` **1/100** flagged; all 4 flagged examples are close phonetic/loanword misses, confirming the dictionary labels are clean.
 
 ---
 
