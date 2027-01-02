@@ -1,6 +1,6 @@
 # Where this project stands
 
-Last updated: 1 January 2027, 7:26 PM ET. Plain summary first; technical detail is in [HANDOFF.md](HANDOFF.md).
+Last updated: 1 January 2027, 8:55 PM ET. Plain summary first; technical detail is in [HANDOFF.md](HANDOFF.md).
 
 ## The end goal
 **A small Uyghur speech recognizer that runs on the listener's own phone or computer, offline and private, and that
@@ -13,7 +13,7 @@ anyone can use for free.** Its first home is Ana Til (anatil.app), where it can:
 - [x] It reads clear Uyghur speech well (under 2% of letters wrong on Common Voice sentences)
 - [x] It is small enough for a phone (about 36 MB) and runs in the browser
 - [ ] Everyday conversation is good. This is the weakest part: about 1 letter in 4 or 5 is still wrong
-- [ ] Live dictation finishes a sentence quickly (now about 1.7 s after you stop). With the 1.6 s fallback cap, v2.2e gets 0.60 s on read sentences and 1.68 s on conversation (never slower than today); ready to deploy to `asr-test.html`
+- [x] Live dictation finishes a sentence quickly: with the 1.6 s fallback cap, v2.2e gets 0.60 s on read sentences and 1.68 s on conversation (never slower than v2.2c); live as the default on `asr-test.html`
 - [ ] People have tried it by voice on real phones, children included
 - [ ] The model is published for others, with credits and a score card
 
@@ -34,9 +34,9 @@ Letters wrong, lower is better. "New conversations" are recordings 2 and 4, whic
 ## Live in Ana Til
 - Word-by-word highlighting on 2,877 clips. Nobody downloads the speech model for it, only a small timing file.
 - `read-aloud.html`: hidden trial for reading proverbs and Talk scenes aloud.
-- `asr-test.html`: hidden test page for live speech, with v2.2c as the default.
+- `asr-test.html`: hidden test page for live speech, with v2.2e (1.6 s capped EOU head) as the default.
 
-## Latest result: the sentence-end add-on (v2.2e) with 1.6 s cap, ready to deploy
+## Latest result: the sentence-end add-on (v2.2e) with 1.6 s cap, live as default
 Typical wait after the speaker stops (Drive `export/compare/eou_head_cap16.json`):
 
 | | v2.2c now | v2.2e (3 s fallback) | **v2.2e (1.6 s cap)** |
@@ -47,8 +47,7 @@ Typical wait after the speaker stops (Drive `export/compare/eou_head_cap16.json`
 Words are recognized as well as before (0 regressions across all 8 suites). Capping the engine's "not done" fallback silence wait at 1.6 s (`src/session.rs`, `web/dkaraush_tinyasr_eou_cap16.patch`) keeps the fast 0.60 s read-sentence finish while ensuring conversation is never slower than `v2.2c`. Only minor trade-off: `sentences_per_clip` on conversation ticked up slightly (`1.025 -> 1.074`, ~8 clips out of 163).
 
 ## Next, in order
-1. Deploy the capped WASM binaries (`Drive/export/wasm_cap16/`) + `v2.2e` (`Drive/export/v2.2e/ug_v2.2e.tzf.gz`) to `media.anatil.app/asr/` and `anatil.app/asr-test.html`.
-2. Try dictation and read-aloud by voice on a real phone.
+1. Try dictation (`v2.2e`) and read-aloud by voice on a real phone.
 3. Get more human-transcribed conversation. It is the best known way to fix the weakest part.
 4. Later: v3.0, a much larger teacher model, with English words inside Uyghur. Needs 200 to 400 hours of speech we may use.
 

@@ -1,11 +1,11 @@
-# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 19:26 EST`)
+# `tinyasr-uyghur` — Current Status & Agent Handoff (`2027-01-01 20:55 EST`)
 
 > Goal, history and decisions in plain words: [STATUS.md](STATUS.md). Update both when a run ends.
 
 > **This section supersedes everything below it where they disagree.** Also read `.agents/skills/tinyasr-data-gate/SKILL.md`.
 
 ## 0. Status
-- **v2.2c (v2.2 + conversations 1 and 3) is the default** on `anatil.app/asr-test.html`; v2.2, v2.1, v1.1, v2.0 and v1.0 stay selectable.
+- **v2.2e (v2.2c + end-of-turn head, with 1.6 s capped WASM) is the default** on `anatil.app/asr-test.html`; v2.2c, v2.2, v2.1, v1.1, v2.0 and v1.0 stay selectable.
   Tested on the live page in Chrome with files and a simulated microphone. Not yet tested by a person speaking.
 - All models were scored on the same clips by `scripts/compare_models.py` (stripped CER %, Drive `export/compare/compare.json`):
 
@@ -54,7 +54,7 @@
   - `cv28_test` (300 clips): median **1.72 -> 0.60 s**, p90 **1.76 -> 1.72 s**, under 0.8 s **0.0% -> 81.0%**, over 2.5 s **0.3% -> 0.0%**, sentences/clip `1.04 -> 1.06`.
   - `conversation_2_4` (163 clips): median **1.72 -> 1.68 s**, p90 **1.80 -> 1.80 s**, under 0.8 s **0.6% -> 27.6%**, over 2.5 s **8.0% -> 7.4%**, sentences/clip `1.025 -> 1.074`.
   - No regressions on the eight offline suites (`compare.json`). Model sha1 `39a59f47...adc`, Drive `export/v2.2e/`.
-- All 4 WASM binaries (`tinyasr.wasm`, `tinyasr-relaxed.wasm`, `tinyasr-mt.wasm`, `tinyasr-mt-relaxed.wasm`) with `v21_ffi.patch` + `eou_cap16.patch` are built and saved to Drive `export/wasm_cap16/` (with `SHA256SUMS.txt`). `tinyasr-cpu` stopped cleanly.
+- All 4 WASM binaries (`tinyasr.wasm`, `tinyasr-relaxed.wasm`, `tinyasr-mt.wasm`, `tinyasr-mt-relaxed.wasm`) with `v21_ffi.patch` + `eou_cap16.patch` and `ug-v2.2e.tzf.gz` (`sha256: a1a2dcff...556e`) are uploaded to R2 (`media.anatil.app/asr/`), with `?v=cap16` cache busting in `anatil-studio/asr-test.html`. `tinyasr-cpu` stopped cleanly.
 - The whole run took 48 min on an L4.
 - Without a head the engine ends a sentence after 1.6 s of silence; with one, after 0.48 s on a yes and 3 s on a no (not 0.28 s, as older plans say).
 - `patch` adds a C call that returns the head's exact inputs; `run` builds examples, trains, attaches the head to v2.2c's file without
