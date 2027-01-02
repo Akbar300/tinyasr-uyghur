@@ -6,9 +6,27 @@ Compact, offline, streaming **Uyghur (`ug`, UEY / `ug-Arab`)** speech recognitio
 - **Deterministic Strict ULY 2008 (`ug-Latn`)** transliteration via `src/uyghur_script/` (no separate Latin ASR head required).
 - **100% Apache-2.0 / CC0-1.0 / CC-BY-3.0 open-source pipeline** designed for Google Colab L4 (24 GB VRAM) + Google Drive persistence.
 
+## Latest Release: `v2.2e`
+
+Download prebuilt INT4 model weights (`ug-v2.2e.tzf.gz`, **34.6 MiB**) and WebAssembly binaries from [GitHub Releases](https://github.com/Akbar300/tinyasr-uyghur/releases/tag/v2.2e). Full details, training provenance, and limitations are in [MODEL_CARD.md](MODEL_CARD.md).
+
+| Evaluation Suite (`beam=4`, stripped CER) | `v1.1` | `v2.1` | `v2.2` | **`v2.2e`** |
+| :--- | ---: | ---: | ---: | ---: |
+| Common Voice 28.0 (`cv28_300`) | 2.65% | 1.69% | 1.62% | **1.65%** |
+| Unseen Common Voice (`cv28_unseen`) | 2.33% | 1.78% | 1.55% | **1.55%** |
+| THUYG-20 clean (`thuyg`) | 3.40% | 2.78% | 2.52% | **2.52%** |
+| THUYG-20 0 dB noise (`thuyg_noise`) | 14.88% | 11.56% | 11.42% | **11.01%** |
+| Quiet / bedside (`bedside`) | 5.49% | 3.41% | 3.18% | **3.18%** |
+| FolkSpeech cleaned (`folk`) | 4.35% | 2.76% | 2.52% | **2.52%** |
+| Dictionary words (`dict_words`, 1 speaker) | 18.26% | 14.08% | 3.73% | **3.73%** |
+| Held-out everyday conversation (2 & 4) | — | — | 25.6% | **22.1%** |
+
+**Live end-of-turn wait (with 1.6 s capped WASM):** `0.60 s` median on read sentences (`1.72 s` without head; `81%` under `0.8 s`, `0%` over `2.5 s`) and `1.68 s` median on everyday conversation (p90 `1.80 s`, never slower than `v2.2c`).
+
 ## Documentation & Design Audits
 
 - [STATUS.md](STATUS.md) — The goal, what has been tried, what is next, in plain words. Start here.
+- [MODEL_CARD.md](MODEL_CARD.md) — Full model card, score card, quick start, and known limitations.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — End-to-end architecture, Zapformer v10 (`c6`) specs, surgical `kk-ky` warm-start, two-stage training + INT4 QAT schedule, and `TZF7` format details.
 - [docs/uz_baseline_audit.md](docs/uz_baseline_audit.md) — Audit of upstream `uz` (`uz-Latn` / `uz-Cyrl`) checkpoint and rationale for selecting `kk-ky` as the Uyghur donor.
 - [docs/uz_tokenizer_report.md](docs/uz_tokenizer_report.md) — Tokenizer fertility & `<unk>` analysis establishing the 1,024-token `ug-Arab` SentencePiece BPE design.

@@ -1,6 +1,6 @@
 # Where this project stands
 
-Last updated: 1 January 2027, 8:55 PM ET. Plain summary first; technical detail is in [HANDOFF.md](HANDOFF.md).
+Last updated: 1 January 2027, 11:40 PM ET. Plain summary first; technical detail is in [HANDOFF.md](HANDOFF.md).
 
 ## The end goal
 **A small Uyghur speech recognizer that runs on the listener's own phone or computer, offline and private, and that
@@ -15,7 +15,7 @@ anyone can use for free.** Its first home is Ana Til (anatil.app), where it can:
 - [ ] Everyday conversation is good. This is the weakest part: about 1 letter in 4 or 5 is still wrong
 - [x] Live dictation finishes a sentence quickly: with the 1.6 s fallback cap, v2.2e gets 0.60 s on read sentences and 1.68 s on conversation (never slower than v2.2c); live as the default on `asr-test.html`
 - [ ] People have tried it by voice on real phones, children included
-- [ ] The model is published for others, with credits and a score card
+- [x] The model is published for others, with credits and a score card (GitHub Release `v2.2e`, [MODEL_CARD.md](MODEL_CARD.md), [NOTICE](NOTICE); Hugging Face mirror planned)
 
 ## What we have tried
 Letters wrong, lower is better. "New conversations" are recordings 2 and 4, which no model trained on.
